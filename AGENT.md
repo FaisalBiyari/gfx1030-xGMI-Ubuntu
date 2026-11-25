@@ -76,6 +76,10 @@ addresses, or paths appear here.
 - Custom ABIs are deliberately `apt-mark hold`-ed: security updates to the
   Ubuntu base are NOT auto-applied; re-cut a release on each base bump that
   matters.
+- GPU P2P ACS selection is default-on in the installer (project policy: no
+  opt-in functions). It is detection-scoped: GPU-only subtrees, same vendor,
+  no VFs/VFIO; empty result on per-slot topologies and VMs. Opt-out exists as
+  `--no-p2p`; state is kept in `/var/lib/gfx1030-xgmi/` and the GRUB drop-in.
 - vfio close-reset on QEMU exit performs a bus reset regardless of a blanked
   `reset_method`; VFIO device reset blocking and hive-safe VM lifecycle
   management are hypervisor-side concerns outside this repo.

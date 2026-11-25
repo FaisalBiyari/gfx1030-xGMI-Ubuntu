@@ -58,6 +58,21 @@ KDB=$(sudo dmesg | grep -ci 'PSP load kdb failed' || true)
 echo "PSP_KDB_FAILURES=$KDB"
 (( KDB == 0 )) || { echo '[FAIL] PSP kdb failure — GPUs may drop under FLR/reset'; issues=$((issues+1)); }
 
+# --- GPU peer-to-peer (PCIe ACS selection) ---
+P2P_ACTIVE=0
+grep -qo 'pci=disable_acs_redir=[^ ]*' /proc/cmdline && P2P_ACTIVE=1
+P2P_CANDIDATES=-1
+VSURE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$VSURE_DIR/configure-gpu-p2p.sh" ]]; then
+  P2P_CANDIDATES=$(bash "$VSURE_DIR/configure-gpu-p2p.sh" --report 2>/dev/null | sed -n 's/^ACS_TARGET_COUNT=//p' | head -1)
+  P2P_CANDIDATES=${P2P_CANDIDATES:--1}
+fi
+echo "P2P_ACS_BRIDGES=$P2P_CANDIDATES P2P_ACTIVE=$P2P_ACTIVE"
+if [[ "$P2P_CANDIDATES" =~ ^[0-9]+$ ]] && (( P2P_CANDIDATES > 0 && P2P_ACTIVE == 0 )); then
+  echo '[FAIL] PCIe P2P applicable but not active — run: sudo scripts/configure-gpu-p2p.sh'
+  issues=$((issues+1))
+fi
+
 # --- optional ROCm view ---
 if command -v rocm-smi >/dev/null 2>&1; then
   rocm-smi --showtopo 2>/dev/null | sed -n '1,20p' || true

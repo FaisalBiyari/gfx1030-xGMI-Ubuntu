@@ -77,3 +77,24 @@ full provenance chain).
 - On Proxmox hosts, PVE kernels based on the same defective sizing must be
   avoided until the upstream fix lands; pin the host to a 6.x PVE kernel and
   run this kernel in the guest.
+
+## 5. GPU peer-to-peer over PCIe switches (ACS selection)
+
+For GPUs that share a PCIe switch but have no Infinity Fabric link between
+them (e.g. Radeon Pro V620 multi-GPU configurations), ACS redirection forces
+peer transactions upstream to the root complex and back down. Disabling ACS
+redirection on those bridges lets the switch take the direct path.
+
+`scripts/configure-gpu-p2p.sh` — invoked by `install-debs.sh` by default —
+discovers eligible bridges (>= 2 same-vendor GPUs in a subtree with no
+unrelated endpoints, no active SR-IOV VFs, no VFIO ownership) and writes
+`pci=disable_acs_redir=<BDF list>` through the GRUB drop-in
+`/etc/default/grub.d/gfx1030-xgmi-p2p.cfg`. Topologies with no qualifying
+bridges (per-slot root ports, virtual machines) are a no-op.
+
+ACS redirection lowers PCIe isolation on the selected bridges; the discovery
+deliberately excludes any bridge shared with storage, networking or
+Thunderbolt functions, and the setting must never be used with untrusted VFIO
+guests on the affected fabric. ACS steering makes P2P possible; it is not
+proof of correct peer transfers (verify with `rocm-smi --showtopo` and a
+peer bandwidth test).

@@ -6,16 +6,24 @@
 #   sudo ./install-debs.sh [debs-dir]            install + hold, no boot change
 #   sudo ./install-debs.sh --trial [debs-dir]    install + ONE-TIME boot test
 #   sudo ./install-debs.sh --default [debs-dir]  install + make permanent default
+#   --no-p2p                        skip automatic GPU peer-to-peer (ACS) setup
 #
 # --trial:  next boot uses the new kernel exactly once (grub-reboot).
 #           After reboot run:  verify-kernel.sh  (exit 0 = good)
 #           then:  sudo grub-set-default saved-style promote (see README)
+# GPU peer-to-peer over PCIe switches is configured automatically for the
+# detected topology (scripts/configure-gpu-p2p.sh); no-op where not applicable.
 # Nothing is removed. Previous kernels stay installed and bootable.
 # =============================================================================
 set -Eeuo pipefail
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
-MODE=install; DIR=./debs
-case "${1:-}" in --trial) MODE=trial; DIR="${2:-./debs}";; --default) MODE=default; DIR="${2:-./debs}";; "") ;; *) DIR="${1:-./debs}";; esac
+MODE=install; DIR=; NO_P2P=0
+for a in "$@"; do case "$a" in
+  --trial) MODE=trial ;; --default) MODE=default ;; --no-p2p) NO_P2P=1 ;;
+  *) DIR="$a" ;;
+esac; done
+DIR="${DIR:-./debs}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 die(){ echo "[ERROR] $*" >&2; exit 1; }
 [[ "$(id -u)" == 0 ]] || die 'run with sudo'
@@ -52,6 +60,16 @@ HOLD_PKGS=()
 for d in "${DEBS[@]}"; do HOLD_PKGS+=("$(dpkg-deb -f "$d" Package)"); done
 apt-mark hold "${HOLD_PKGS[@]}" >/dev/null
 echo "[OK] installed + held: ${HOLD_PKGS[*]}"
+
+# GPU peer-to-peer over PCIe switches: applied by default for this topology.
+if [[ "$NO_P2P" == 1 ]]; then
+  echo "[INFO] --no-p2p: GPU peer-to-peer (ACS) configuration skipped"
+elif [[ -f "$SCRIPT_DIR/configure-gpu-p2p.sh" ]]; then
+  bash "$SCRIPT_DIR/configure-gpu-p2p.sh" \
+    || echo "[WARN] P2P configuration failed (packages unaffected); rerun: sudo scripts/configure-gpu-p2p.sh"
+else
+  echo "[WARN] configure-gpu-p2p.sh not found beside installer — run it manually for PCIe P2P"
+fi
 
 CURRENT=$(uname -r)
 case "$MODE" in

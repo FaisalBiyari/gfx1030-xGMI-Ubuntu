@@ -7,6 +7,8 @@
 - Toolchain: rustc 1.93.1 (LLVM 21.1.8), clang 21.1.8, gcc 15
 - Suite: IFLB XGMI hive enablement (`gmc_v10_0`, `gfxhub_v2_1`), 10 pinned upstream
   PCI resource commits, `pbus_size_mem` alignment correction
+- GPU peer-to-peer ACS selection applied by the installer by default
+  (`scripts/configure-gpu-p2p.sh`, per-bridge, topology-aware)
 - Build identity injected as `builder@localhost` (`KBUILD_BUILD_USER/HOST`)
 - Packages: unsigned image, modules (archive-only runtime deps), headers (common +
   generic), lib-rust, buildinfo — with SHA256SUMS and MANIFEST
