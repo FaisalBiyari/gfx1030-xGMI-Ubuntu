@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0 — V620 power floor, functional P2P verification
+
+- Base unchanged: Ubuntu `7.0.0-44.44`; custom ABI `7.0.0-4144-generic`
+  (`4100+44` keeps the stock-ABI reference and co-installs with 4044 for A/B)
+- Suite: adds V620 minimum-power-limit floor (120 W) for the V620 reference
+  board (`1002:73a1:1002:0e34` only); all v1.0.0 patches carried unchanged
+- New: `scripts/verify-p2p.sh` — four-gate functional P2P verification
+  (kernel config / path topology / BAR+ACS / runtime matrix)
+- New: neutral build identity (`builder@localhost`) injected by
+  `build-kernel.sh` itself; `MANIFEST.txt` host field neutralized
+- Docs: P2P runtime requirements (fine-grain PCIe) and gotchas in
+  `docs/COMPATIBILITY.md`
+
 ## 1.0.0 — first release
 
 - Base: Ubuntu 26.04 LTS kernel source `7.0.0-44.44` (GA pockets only)

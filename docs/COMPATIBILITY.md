@@ -34,12 +34,43 @@ done
 # fabric topology (ROCm installed): XGMI links, 1 hop within a hive
 rocm-smi --showtopo
 
-# scripted verdict
+# scripted verdicts
 ./scripts/verify-kernel.sh        # VERIFICATION=PASS / FAIL with reasons
+./scripts/verify-p2p.sh           # P2P=PASS / FAIL, per-gate detail (--strict to gate CI)
 ```
 
 Expected benign log on VFIO guests: `ROM [??? ...]: can't assign; bogus
 alignment` (VBIOS ROM disabled via `rombar=0`).
+
+## GPU peer-to-peer runtime
+
+P2P is decided independently of this kernel's patches by four layers;
+`scripts/verify-p2p.sh` tests all of them and names the failing layer.
+
+- Kernel config (`HSA_AMD_P2P`, `PCI_P2PDMA`, …) — Ubuntu generic ships these
+  enabled; the verifier confirms rather than assumes.
+- Path topology — GPUs behind a shared switch take the direct path; GPUs on
+  separate root ports depend on host-bridge behavior.
+- BAR and ACS — full-VRAM aperture required (this kernel's ReBAR work);
+  ACS redirection is relieved on GPU-only bridges by the installer
+  (`configure-gpu-p2p.sh`).
+- Runtime — `amdgpu.pcie_p2p=Y`, `use_xgmi_p2p=1`, and the ROCm accessibility
+  matrix (`rocm-smi --showtopoaccess`) must show every pair True.
+
+**Required launch environment for PCIe-only pairs (RDNA2):**
+
+```bash
+export HSA_FORCE_FINE_GRAIN_PCIE=1   # HIP/RCCL otherwise use host-staged copies
+                                     # (~13 GB/s instead of ~25 GB/s) even when
+                                     # P2P is provisioned
+```
+
+XGMI hive members (Duo cards on this kernel) do not need it: fabric links are
+fine-grained by design.
+
+Gotcha: a pre-gfx1030 AMD GPU (Tonga/Polaris/Vega class) present in the host
+makes KFD registration fail for the whole machine under ROCm 7.x
+(`Failed to map remapped mmio page`). Remove such cards from ROCm 7 hosts.
 
 ## Kernel management
 

@@ -13,6 +13,7 @@ Resizable BAR. This kernel restores both:
 - **32 GiB ReBAR** — full framebuffer aperture on every die, cold boot and warm reboot, specific for Duo MPX GPUs
 - **PCI resource fixes** — 10 upstream bridge-window commits plus the corrective sizing line
 - **GPU peer-to-peer over PCIe** — direct peer transfers for multi-GPU configurations without Infinity Fabric links, such as the Radeon Pro V620 (ACS redirection configured automatically at install, per detected topology)
+- **V620 power flexibility** — the kernel accepts power limits down to 120 W on the V620 reference board instead of the VBIOS-locked 250 W floor (matched by PCI subsystem ID; no other board is affected)
 
 ## Installation
 
@@ -32,6 +33,7 @@ Requirements: Ubuntu 26.04, amd64, Secure Boot disabled (unsigned kernel).
 
    ```bash
    ./scripts/verify-kernel.sh        # expect: VERIFICATION=PASS
+   ./scripts/verify-p2p.sh           # expect: P2P=PASS (four gates)
    ```
 
 4. On PASS, make the new kernel the permanent default:

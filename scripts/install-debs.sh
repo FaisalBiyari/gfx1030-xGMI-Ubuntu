@@ -34,11 +34,11 @@ if command -v mokutil >/dev/null && mokutil --sb-state 2>/dev/null | grep -qi 'e
 fi
 [[ -d "$DIR" ]] || die "no debs directory: $DIR"
 
-mapfile -t DEBS < <(ls "$DIR"/linux-image-unsigned-7.0.0-40[0-9][0-9]-generic_*.deb \
-                    "$DIR"/linux-modules-7.0.0-40[0-9][0-9]-generic_*.deb \
-                    "$DIR"/linux-headers-7.0.0-40[0-9][0-9]_*.deb \
-                    "$DIR"/linux-headers-7.0.0-40[0-9][0-9]-generic_*.deb \
-                    "$DIR"/linux-lib-rust-7.0.0-40[0-9][0-9]-generic_*.deb 2>/dev/null)
+mapfile -t DEBS < <(ls "$DIR"/linux-image-unsigned-7.0.0-4[0-9][0-9][0-9]-generic_*.deb \
+                    "$DIR"/linux-modules-7.0.0-4[0-9][0-9][0-9]-generic_*.deb \
+                    "$DIR"/linux-headers-7.0.0-4[0-9][0-9][0-9]_*.deb \
+                    "$DIR"/linux-headers-7.0.0-4[0-9][0-9][0-9]-generic_*.deb \
+                    "$DIR"/linux-lib-rust-7.0.0-4[0-9][0-9][0-9]-generic_*.deb 2>/dev/null)
 (( ${#DEBS[@]} == 5 )) || die "expected 5 custom packages in $DIR, found ${#DEBS[@]}:
   linux-image-unsigned-*  linux-modules-*  linux-headers-common  linux-headers-generic  linux-lib-rust-*"
 

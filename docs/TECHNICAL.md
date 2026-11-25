@@ -98,3 +98,15 @@ Thunderbolt functions, and the setting must never be used with untrusted VFIO
 guests on the affected fabric. ACS steering makes P2P possible; it is not
 proof of correct peer transfers (verify with `rocm-smi --showtopo` and a
 peer bandwidth test).
+
+## 6. V620 minimum power limit floor
+
+The V620 reference board's VBIOS declares 250 W as the *minimum* power
+limit; the driver trusts that value, so `power1_cap` writes below 250 W are
+rejected with `EINVAL` even though the SMU accepts down to 120 W. The suite
+patches `sienna_cichlid_get_power_limit()` to clamp the reported minimum to
+120 W — and only for the exact 4-tuple PCI match `1002:73a1:1002:0e34`
+(AMD V620 reference board). No VBIOS, `pp_table` or `pp_features` access;
+other boards execute the original code path unchanged. The kernel change
+only opens the writable range; applying an actual cap remains a userspace
+decision (`/sys/class/hwmon/*/power1_cap`).

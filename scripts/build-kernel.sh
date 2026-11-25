@@ -36,8 +36,8 @@ UBUNTU_CODENAME='resolute'                 # refuses silently-codename-drift
 EXPECTED_SERIES='7.0.0'
 PIN_SOURCE_VERSION='7.0.0-44.44'           # exact Canonical ABI this suite is validated against
 PIN_STOCK_KREL='7.0.0-44-generic'
-CUSTOM_ABI_NUM=4044                        # 4000 + stock ABI -> unique custom package set
-LOCAL_SUFFIX='macpro2019localai+iflbpcidyn07'
+CUSTOM_ABI_NUM=4144                        # v1.1.0 ABI: 4100+44 keeps stock-ABI reference; co-installable with 4044
+LOCAL_SUFFIX='macpro2019localai+iflbpcidyn08'
 PIN_RUST_VERSION='1.93.1'                  # rustc-1.93 package
 PIN_RUST_LLVM='21.1.8'
 PIN_CLANG_PACKAGE='clang-21'
@@ -164,9 +164,9 @@ if grep -q 'MacPro2019LocalAI IFLB' drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c; then
   info 'IFLB already applied'
 else
   # vendored patch was produced against this exact source; guard anyway
-  patch -p1 --dry-run -N -s "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" >/dev/null ||
+  patch -p1 --dry-run -N -s -i "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" >/dev/null ||
     die 'IFLB patch does not apply cleanly to this source (drift?) — refusing to guess'
-  patch -p1 -N -s "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch"
+  patch -p1 -N -s -i "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch"
   grep -q 'MacPro2019LocalAI IFLB' drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c || die 'IFLB markers missing after apply'
 fi
 ok 'IFLB patch in place'
@@ -202,6 +202,19 @@ else:
 ALIGN_PY
 grep -q 'size += ALIGN(r_size, align);' drivers/pci/setup-bus.c || die 'ALIGN fix missing'
 ok 'child-window ALIGN fix in place'
+
+# ------------------------------------------------ V620 powercap floor -------
+banner 'V620 min-power floor (patched only for 1002:73a1:1002:0e34)'
+PPTC=drivers/gpu/drm/amd/pm/swsmu/smu11/sienna_cichlid_ppt.c
+if grep -q 'sienna_cichlid_v620_min_powercap_fix' "$PPTC"; then
+  info 'powercap floor already present'
+else
+  patch -p1 --dry-run -N -s -i "$PATCH_DIR_REPO/suite/v620-powercap-min-120W.patch" >/dev/null ||
+    die 'V620 powercap patch does not apply cleanly (drift?) — refusing to guess'
+  patch -p1 -N -s -i "$PATCH_DIR_REPO/suite/v620-powercap-min-120W.patch"
+  grep -q 'sienna_cichlid_v620_min_powercap_fix' "$PPTC" || die 'powercap marker missing after apply'
+fi
+ok 'V620 powercap floor in place (other boards unaffected: PCI-ID gated)'
 
 # --------------------------------------------------- custom ABI version -----
 banner "ABI -> $KREL"
@@ -248,6 +261,31 @@ CV=$(clang --version | head -1)
 case "$CV" in *'version 21.'*) ;; *) die "clang drift: $CV (pinned: LLVM 21)" ;; esac
 info "toolchain locked: rustc $RV (LLVM $RL) | $CV"
 
+# Neutral, reproducible build identity (no originating host leaks in UTS version).
+# MUST be passed on the kmake command line next to KBUILD_BUILD_VERSION:
+# plain env vars do not survive Ubuntu's clean-environment recursive make and
+# top-level makefile variables are not exported to the kernel sub-make.
+banner 'BUILD IDENTITY -> builder@localhost'
+IDENTF=debian/rules.d/0-common-vars.mk
+if grep -q 'KBUILD_BUILD_USER="builder"' "$IDENTF"; then
+  info 'identity already injected'
+else
+  python3 - <<'IDENT_PY'
+from pathlib import Path
+f = Path('debian/rules.d/0-common-vars.mk')
+lines = f.read_text().splitlines(True)
+anchor = next((i for i,l in enumerate(lines) if 'KBUILD_BUILD_VERSION="$(uploadnum)"' in l), None)
+if anchor is None:
+    raise SystemExit('identity anchor KBUILD_BUILD_VERSION not found — packaging drift')
+pad = lines[anchor][:len(lines[anchor]) - len(lines[anchor].lstrip())]
+lines[anchor+1:anchor+1] = [f'{pad}KBUILD_BUILD_USER="builder" \\\n',
+                            f'{pad}KBUILD_BUILD_HOST="localhost" \\\n']
+f.write_text(''.join(lines))
+print('IDENTITY=INJECTED at line', anchor+2)
+IDENT_PY
+fi
+grep -q 'KBUILD_BUILD_HOST="localhost"' "$IDENTF" || die 'identity injection failed'
+
 CPUS=$(nproc); MEMK=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
 JOBS=$((MEMK/2621440)); (( JOBS<1 )) && JOBS=1; (( JOBS>CPUS )) && JOBS=$CPUS; (( JOBS>16 )) && JOBS=16
 export DEB_BUILD_OPTIONS="parallel=$JOBS"
@@ -282,8 +320,8 @@ fi
 {
   echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"
   echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
-  echo "built_utc=$(date -u +%FT%TZ)"; echo "host=$(hostname)"
-  echo "pci_chain=${PCI_COMMITS[*]}"; echo "align_fix=yes"; echo "iflb=yes"
+  echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
+  echo "pci_chain=${PCI_COMMITS[*]}"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"
 } > "$OUT/MANIFEST.txt"
 ok "$found debs + SHA256SUMS + MANIFEST.txt in $OUT"
 echo; echo "DONE. Install on the same-class machine:"

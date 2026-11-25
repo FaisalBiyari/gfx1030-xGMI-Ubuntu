@@ -7,6 +7,10 @@ addresses, or paths appear here.
 ## Release engineering
 
 ### Build recipe (as shipped)
+
+- ABI convention: `41NN` where `NN` is the stock Ubuntu ABI (`4144` from
+  `7.0.0-44`); `40NN` was used for v1.0.0. Distinct ABIs make releases
+  co-installable for boot-menu A/B comparison.
 - Source: Ubuntu `linux` 7.0.0-44.44 GA via `apt-source` (proposed pocket
   excluded), unpacked with `linux_7.0.0.orig.tar.gz` + `linux_7.0.0-44.44.diff.gz`.
 - Custom ABI: `4000 + stock ABI` encoded in `debian/kernel-versions.json` and
@@ -40,14 +44,30 @@ addresses, or paths appear here.
 ### Scripting pitfalls found and handled
 - `set -e` + command substitution: a failing `grep` inside
   `VAR="$(... | tail -1 | grep -oE ...)"` silently kills the script (the
-  substitution inherits the failure). Guard all such substitutions.
+  substitution inherits the failure). Guard all such substitutions. With
+  `pipefail` enabled this also fires when the pipeline's last command
+  succeeds but an earlier `grep` found nothing (`rc=0` printed, script gone).
+- `patch -p1 /path/x.patch` (patch file as POSITIONAL argument) with stdin at
+  EOF exits 0 while applying nothing — `--dry-run` lies the same way under
+  `-s`. Always use `patch -i /path/x.patch`. This repo's builder verifies
+  in-source marker strings after every apply for exactly this reason.
 - `sudo -v` fails without a TTY even when `sudo -n` is permitted by sudoers;
   transient systemd units must use `sudo -n true` (or run unprivileged with
   pre-authorized commands).
 - `unattended-upgrades` holds `/var/lib/dpkg/lock-frontend` unpredictably;
   build scripts should wait for the lock rather than abort.
 - `rsync --delete` into a git working tree destroys `.git` unless
-  `--exclude=.git` is used.
+  `--exclude=.git` is used. Conversely, plain `rsync` re-adds files deleted
+  upstream — always reconcile with `git status` after syncing.
+- Script-generated patch content must be byte-verified against the intended
+  C source: `
+` inside string literals survives shell and Python escaping
+  layers inconsistently (tabs may survive while `
+` silently becomes a real
+  newline, splitting the literal). The result is a syntactically valid diff
+  that compiles with `error: unterminated string literal`. Verify generated
+  patch bodies with `cat -A` (or diff against the published original) and
+  let the compile itself be the last line of defense, never the first.
 - The maintainer's all-in-one v07 `--build-only` mode references
   `ALL_GPUS_BEFORE`, which is only populated on the install path; headless
   build-only runs abort under `set -e`. This repo's `build-kernel.sh` is an
@@ -67,6 +87,10 @@ addresses, or paths appear here.
    excellent on corrupted models.
 
 ## Known issues and open questions
+
+- The V620 powercap floor is compile- and boot-validated but not
+  hardware-validated on V620 silicon within this project's test scope; the
+  change is inert on every other board (exact 4-tuple PCI match).
 
 - The 10-commit PCI chain + one-line alignment correction is a stopgap until
   upstream's general placement rework merges; expect churn and re-validate
@@ -97,6 +121,17 @@ addresses, or paths appear here.
   bridge window size").
 - Mac Pro 2019 Ubuntu AI/ML platform guide (Reddit, maintainer-authored):
   referenced from `patches/suite/MacPro2019LocalAI-AllInOne-v07.sh` header.
+- V620 powercap floor patch provenance: content per
+  `github.com/BlivionIaG/v620_toolbox` (`powertuning/patches/`), which its own
+  NOTICE declares GPL-2.0 as a kernel-derived work. The upstream published
+  `.patch` is malformed (hunk header `-670,6 +682,27` vs 15 added lines;
+  `git apply` rejects it), so `patches/suite/v620-powercap-min-120W.patch`
+  here is regenerated with correct headers against `7.0.0-44.44` source via
+  unique-anchor insertion (identical semantics, `git apply --check` clean).
+- Four-gate P2P verification methodology: same reference project's
+  `pcie_p2p` knowledge base; implementation here is independent. Its
+  `CONFIG_PCIE_P2P_LINK` claim was verified against Linux 7.0.0 and current
+  upstream: the symbol does not exist; it is not used here.
 - Upstream kernel: torvalds/linux commit SHAs pinned in
   `scripts/build-kernel.sh`; Ubuntu kernel packaging conventions
   (Debian Kernel Handbook, kernel-team docs).
