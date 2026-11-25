@@ -1,0 +1,69 @@
+From 8bbe8cec891f88dd3de8cae44812a884e10f1446 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ilpo=20J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
+Date: Tue, 24 Mar 2026 18:56:31 +0200
+Subject: [PATCH] PCI: Rename window_alignment() to pci_min_window_alignment()
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+window_alignment() lacks prefix. Rename it to pci_min_window_alignment() in
+order to include the prefix and also add min to indicate the returned
+window alignment is the minimum PCI spec and arch allows.
+
+Also make it available in drivers/pci/pci.h as upcoming changes will need
+to call it from outside of setup-bus.c.
+
+Signed-off-by: Ilpo Järvinen <ilpo.jarvinen@linux.intel.com>
+Signed-off-by: Bjorn Helgaas <bhelgaas@google.com>
+Tested-by: Xifer <xiferdev@gmail.com>
+Link: https://patch.msgid.link/20260324165633.4583-9-ilpo.jarvinen@linux.intel.com
+---
+ drivers/pci/pci.h       | 3 +++
+ drivers/pci/setup-bus.c | 6 +++---
+ 2 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/pci/pci.h b/drivers/pci/pci.h
+index 13d998fbacce66..2edb03c1c6b920 100644
+--- a/drivers/pci/pci.h
++++ b/drivers/pci/pci.h
+@@ -1053,6 +1053,9 @@ static inline resource_size_t pci_resource_alignment(struct pci_dev *dev,
+ 	return resource_alignment(res);
+ }
+ 
++resource_size_t pci_min_window_alignment(struct pci_bus *bus,
++					 unsigned long type);
++
+ void pci_acs_init(struct pci_dev *dev);
+ void pci_enable_acs(struct pci_dev *dev);
+ #ifdef CONFIG_PCI_QUIRKS
+diff --git a/drivers/pci/setup-bus.c b/drivers/pci/setup-bus.c
+index 9506845c112c47..f853003d3fa65a 100644
+--- a/drivers/pci/setup-bus.c
++++ b/drivers/pci/setup-bus.c
+@@ -1035,7 +1035,7 @@ resource_size_t __weak pcibios_window_alignment(struct pci_bus *bus,
+ #define PCI_P2P_DEFAULT_IO_ALIGN	SZ_4K
+ #define PCI_P2P_DEFAULT_IO_ALIGN_1K	SZ_1K
+ 
+-static resource_size_t window_alignment(struct pci_bus *bus, unsigned long type)
++resource_size_t pci_min_window_alignment(struct pci_bus *bus, unsigned long type)
+ {
+ 	resource_size_t align = 1, arch_align;
+ 
+@@ -1084,7 +1084,7 @@ static void pbus_size_io(struct pci_bus *bus, resource_size_t add_size,
+ 	if (resource_assigned(b_res))
+ 		return;
+ 
+-	min_align = window_alignment(bus, IORESOURCE_IO);
++	min_align = pci_min_window_alignment(bus, IORESOURCE_IO);
+ 	list_for_each_entry(dev, &bus->devices, bus_list) {
+ 		struct resource *r;
+ 
+@@ -1339,7 +1339,7 @@ static void pbus_size_mem(struct pci_bus *bus, struct resource *b_res,
+ 		}
+ 	}
+ 
+-	win_align = window_alignment(bus, b_res->flags);
++	win_align = pci_min_window_alignment(bus, b_res->flags);
+ 	min_align = calculate_head_align(aligns, max_order);
+ 	min_align = max(min_align, win_align);
+ 	size0 = calculate_memsize(size, realloc_head ? 0 : add_size,

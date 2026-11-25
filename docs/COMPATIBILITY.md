@@ -1,0 +1,52 @@
+# Compatibility and health checks
+
+## Supported
+
+| Component | Requirement |
+|---|---|
+| OS | Ubuntu 26.04 LTS (resolute), amd64 |
+| GPU (hive features) | AMD Navi 21 / gfx1030: Radeon Pro W6800X, W6900X, W6800, W6900; RX 6800/6900 class (GC IP 10.3.0) |
+| GPU (PCI fixes) | any PCI device; largest effect on large-BAR GPUs behind PCIe switches |
+| Secure Boot | must be disabled (kernel is unsigned) |
+| Validated platforms | Mac Pro 2019 (bare metal), Ubuntu 26.04 guests under Proxmox VFIO |
+
+## Virtualization notes
+
+- Pass all dies of one hive to the same VM.
+- The hypervisor host kernel must not be affected by the bridge-window
+  defect (see `docs/TECHNICAL.md` section 4).
+- In guests, use `install-debs.sh --default` (no interactive ACS step).
+
+## Health checks
+
+```bash
+# hive membership: one line per die
+sudo dmesg | grep -E 'XGMI: node .* hive detected'
+
+# window allocation failures: expect 0
+sudo dmesg | grep "bridge window" | grep -c "can't assign"
+
+# framebuffer aperture per AMD GPU: expect size=32G
+for b in $(lspci -Dn -d 1002: | awk '$2~/^03/{print $1}'); do
+  sudo lspci -vvs "$b" | grep -E 'Memory at.*64-bit, prefetchable' | sort | tail -1
+done
+
+# fabric topology (ROCm installed): XGMI links, 1 hop within a hive
+rocm-smi --showtopo
+
+# scripted verdict
+./scripts/verify-kernel.sh        # VERIFICATION=PASS / FAIL with reasons
+```
+
+Expected benign log on VFIO guests: `ROM [??? ...]: can't assign; bogus
+alignment` (VBIOS ROM disabled via `rombar=0`).
+
+## Kernel management
+
+- Installed packages are `apt-mark hold`-ed; remove holds before upgrading to
+  a newer Ubuntu kernel series.
+- Previous kernels remain installed and bootable. Rollback:
+  `sudo grub-set-default "Advanced options for Ubuntu>Ubuntu, with Linux <old-kernel>"`.
+- `verify-kernel.sh` exit code 0 means: custom ABI running, hive discovered,
+  every AMD display function bound to `amdgpu` with the expected aperture, and
+  no PSP initialization errors.

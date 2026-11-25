@@ -1,0 +1,86 @@
+--- a/drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c
+@@ -619,6 +619,9 @@
+ 	gmc_v10_0_set_gmc_funcs(adev);
+ 	gmc_v10_0_set_irq_funcs(adev);
+ 	gmc_v10_0_set_umc_funcs(adev);
++	/* MacPro2019LocalAI IFLB: enable Navi21 XGMI. */
++	if (amdgpu_ip_version(adev, GC_HWIP, 0) == IP_VERSION(10, 3, 0))
++		adev->gmc.xgmi.supported = true;
+ 
+ 	adev->gmc.shared_aperture_start = 0x2000000000000000ULL;
+ 	adev->gmc.shared_aperture_end =
+--- a/drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c
+@@ -108,10 +108,19 @@
+ static u64 gfxhub_v2_1_get_fb_location(struct amdgpu_device *adev)
+ {
+ 	u64 base = RREG32_SOC15(GC, 0, mmGCMC_VM_FB_LOCATION_BASE);
++	u64 top = RREG32_SOC15(GC, 0, mmGCMC_VM_FB_LOCATION_TOP);
+ 
+ 	base &= GCMC_VM_FB_LOCATION_BASE__FB_BASE_MASK;
+ 	base <<= 24;
+ 
++	top &= GCMC_VM_FB_LOCATION_TOP__FB_TOP_MASK;
++	top <<= 24;
++
++	/* MacPro2019LocalAI IFLB: hive framebuffer aperture.
++	 * Preserve Ubuntu register decoding and initialize FB bounds.
++	 */
++	adev->gmc.fb_start = base;
++	adev->gmc.fb_end = top;
+ 	return base;
+ }
+ 
+@@ -652,6 +661,45 @@
+ 		drm_warn(adev_to_drm(adev), "failed to wait for GRBM(EA) idle\n");
+ }
+ 
++/* MacPro2019LocalAI IFLB: Sienna Cichlid XGMI hive discovery. */
++static int gfxhub_v2_1_get_xgmi_info(struct amdgpu_device *adev)
++{
++	u32 max_num_physical_nodes;
++	u32 max_physical_node_id;
++	u32 xgmi_lfb_cntl = RREG32_SOC15(GC, 0, mmGCMC_VM_XGMI_LFB_CNTL);
++	u32 max_region =
++		REG_GET_FIELD(xgmi_lfb_cntl, GCMC_VM_XGMI_LFB_CNTL, PF_MAX_REGION);
++	u64 seg_size;
++	switch (adev->asic_type) {
++	case CHIP_SIENNA_CICHLID:
++		max_num_physical_nodes = 4;
++		max_physical_node_id = 3;
++		break;
++	default:
++		return -EINVAL;
++	}
++	/* PF_MAX_REGION == 0 means XGMI is disabled. */
++	if (max_region) {
++		adev->gmc.xgmi.num_physical_nodes = max_region + 1;
++		if (adev->gmc.xgmi.num_physical_nodes > max_num_physical_nodes)
++			return -EINVAL;
++		adev->gmc.xgmi.physical_node_id =
++			REG_GET_FIELD(xgmi_lfb_cntl, GCMC_VM_XGMI_LFB_CNTL, PF_LFB_REGION);
++		if (adev->gmc.xgmi.physical_node_id > max_physical_node_id)
++			return -EINVAL;
++		/* Explicit 64-bit shift avoids overflow for large hive windows. */
++		seg_size = ((u64)REG_GET_FIELD(
++			RREG32_SOC15(GC, 0, mmGCMC_VM_XGMI_LFB_SIZE),
++			GCMC_VM_XGMI_LFB_SIZE, PF_LFB_SIZE)) << 24;
++		adev->gmc.xgmi.node_segment_size = seg_size;
++		dev_info(adev->dev,
++			"XGMI: node %u of %u-node hive detected\n",
++			adev->gmc.xgmi.physical_node_id,
++			adev->gmc.xgmi.num_physical_nodes);
++	}
++	return 0;
++}
++
+ const struct amdgpu_gfxhub_funcs gfxhub_v2_1_funcs = {
+ 	.get_fb_location = gfxhub_v2_1_get_fb_location,
+ 	.get_mc_fb_offset = gfxhub_v2_1_get_mc_fb_offset,
+@@ -664,4 +712,5 @@
+ 	.mode2_save_regs = gfxhub_v2_1_save_regs,
+ 	.mode2_restore_regs = gfxhub_v2_1_restore_regs,
+ 	.halt = gfxhub_v2_1_halt,
++	.get_xgmi_info = gfxhub_v2_1_get_xgmi_info,
+ };

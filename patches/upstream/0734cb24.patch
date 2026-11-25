@@ -1,0 +1,38 @@
+From 0734cb2412f5fdc06fac6c1e6f3046085a4fdf23 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ilpo=20J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
+Date: Tue, 24 Mar 2026 18:56:27 +0200
+Subject: [PATCH] ARM/PCI: Remove unnecessary second application of align
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Aligning res->start by align inside pcibios_align_resource() is unnecessary
+because caller of pcibios_align_resource() is __find_resource_space() that
+aligns res->start with align before calling pcibios_align_resource().
+
+Aligning by align in case of IORESOURCE_IO && start & 0x300 cannot ever
+result in changing start either because 0x300 bits would have not survived
+the earlier alignment if align was large enough to have an impact.
+
+Thus, remove the duplicated aligning from pcibios_align_resource().
+
+Signed-off-by: Ilpo Järvinen <ilpo.jarvinen@linux.intel.com>
+Signed-off-by: Bjorn Helgaas <bhelgaas@google.com>
+Link: https://patch.msgid.link/20260324165633.4583-5-ilpo.jarvinen@linux.intel.com
+---
+ arch/arm/kernel/bios32.c | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/arch/arm/kernel/bios32.c b/arch/arm/kernel/bios32.c
+index 5b9b4fcd0e54e4..cedb83a85dd982 100644
+--- a/arch/arm/kernel/bios32.c
++++ b/arch/arm/kernel/bios32.c
+@@ -571,8 +571,6 @@ resource_size_t pcibios_align_resource(void *data, const struct resource *res,
+ 	if (res->flags & IORESOURCE_IO && start & 0x300)
+ 		start = (start + 0x3ff) & ~0x3ff;
+ 
+-	start = (start + align - 1) & ~(align - 1);
+-
+ 	host_bridge = pci_find_host_bridge(dev->bus);
+ 
+ 	if (host_bridge->align_resource)

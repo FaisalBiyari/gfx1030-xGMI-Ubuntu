@@ -1,0 +1,79 @@
+# gfx1030-xGMI-Ubuntu
+
+A patched Ubuntu 26.04 LTS kernel for AMD Navi 21 (gfx1030) GPUs — Radeon Pro
+W6800X, W6900X, W6800, W6900 and RX 6800/6900 class hardware, developed on the
+Mac Pro 2019 and validated under Proxmox VFIO.
+
+**Purpose.** The stock Ubuntu 26.04 kernel does not enable XGMI hive logic for
+Sienna Cichlid and mis-sizes PCIe bridge windows, so multi-die GPU pairs cannot
+form an Infinity Fabric hive and the second die of each Duo loses its 32 GiB
+Resizable BAR. This kernel restores both:
+
+- **XGMI hive** — peer access across all dies (`XGMI: node N of M-node hive detected`)
+- **32 GiB ReBAR** — full framebuffer aperture on every die, cold boot and warm reboot
+- **PCI resource fixes** — 10 upstream bridge-window commits plus the corrective sizing line
+
+## Installation
+
+### Method 1 — release packages (recommended)
+
+Requirements: Ubuntu 26.04, amd64, Secure Boot disabled (unsigned kernel).
+
+1. Download the `.deb` files and `SHA256SUMS` from [Releases](../../releases).
+2. Install with a one-time trial boot (the current default kernel is unchanged):
+
+   ```bash
+   sudo ./scripts/install-debs.sh --trial /path/to/debs
+   sudo reboot
+   ```
+
+3. Verify after the reboot:
+
+   ```bash
+   ./scripts/verify-kernel.sh        # expect: VERIFICATION=PASS
+   ```
+
+4. On PASS, make the new kernel the permanent default:
+
+   ```bash
+   sudo ./scripts/install-debs.sh --default
+   ```
+
+   If the trial boot fails for any reason, reboot normally; the previous kernel
+   loads by itself. Installed packages are automatically `apt-mark hold`-ed;
+   existing kernels are never removed.
+
+### Method 2 — reproducible build from source
+
+```bash
+git clone <this repo> && cd gfx1030-xGMI-Ubuntu
+./scripts/build-kernel.sh           # 1-2 h, ~50 GB free, sudo for build deps
+```
+
+All versions are pinned and verified at runtime: Ubuntu kernel source
+`7.0.0-44.44` (GA pockets only), rustc 1.93.1 (LLVM 21.1.8), clang 21, and the
+exact upstream commit set under `patches/` behind a SHA256 gate. If the Ubuntu
+archive drifts, the script stops and reports what changed. Output debs,
+checksums and a manifest are written to `build-*/out/`; install with
+`scripts/install-debs.sh` as above.
+
+The full automated installer for the bare-metal Mac Pro 2019 (build, install,
+one-time-boot verification with automatic GRUB promotion, and GPU-subtree ACS
+selection for non-XGMI peer-to-peer) is maintained verbatim at
+`patches/suite/MacPro2019LocalAI-AllInOne-v07.sh`:
+
+```bash
+bash patches/suite/MacPro2019LocalAI-AllInOne-v07.sh --acs-report   # read-only preview
+```
+
+## Documentation
+
+- `docs/TECHNICAL.md` — what the patches change and why
+- `docs/COMPATIBILITY.md` — supported hardware, VM notes, health checks
+- `AGENT.md` — build environment notes, references, known issues
+- `CHANGELOG.md` — release baselines
+
+## License
+
+GPL-2.0 (derived from the Linux kernel). Ubuntu and upstream copyrights retained.
+Not affiliated with Canonical, Apple, AMD, or the Linux kernel project.

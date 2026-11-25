@@ -1,0 +1,106 @@
+# AGENT.md — engineering record
+
+Detailed notes for maintainers, automation agents, and anyone reproducing this
+work. Kept out of the user-facing README on purpose. No private hostnames,
+addresses, or paths appear here.
+
+## Release engineering
+
+### Build recipe (as shipped)
+- Source: Ubuntu `linux` 7.0.0-44.44 GA via `apt-source` (proposed pocket
+  excluded), unpacked with `linux_7.0.0.orig.tar.gz` + `linux_7.0.0-44.44.diff.gz`.
+- Custom ABI: `4000 + stock ABI` encoded in `debian/kernel-versions.json` and
+  changelog; binary package set built with
+  `fakeroot debian/rules binary-headers binary-generic binary-perarch`,
+  `DEB_BUILD_OPTIONS=parallel=N` (N capped by memory: `MemTotal/2.5 GiB`, max 16).
+- Rust: Ubuntu `rustc-1.93` package required (kernel `7.0.0-44` source refuses
+  rustc < 1.93); LLVM 21.1.8, clang 21.1.8 verified at script start.
+- Build identity: injected `KBUILD_BUILD_USER="builder"` and
+  `KBUILD_BUILD_HOST="localhost"` into the `kmake` export block in
+  `debian/rules.d/0-common-vars.mk` (after the `KBUILD_BUILD_VERSION` line).
+  Plain environment variables do NOT survive Ubuntu's clean-environment
+  recursive make; the makefile edit does. Without this, `/proc/version`
+  embeds `root@<build-hostname>` — verified both ways.
+- Post-processing: repack `linux-modules` stripping the two archive-only
+  dependencies (`linux-main-modules-zfs-<abi>`,
+  `linux-main-modules-v4l2loopback-<abi>`); they cannot exist for a custom
+  ABI and block `dpkg -i`.
+
+### Patch provenance
+- `patches/suite/iflb-xgmi-hive.patch` — generated as the exact diff of the
+  patched tree against the pristine `orig.tar.gz` files (`linux-7.0/...` is
+  the tarball root; note: `linux-7.0`, not `linux-7.0.0`).
+- `patches/upstream/*.patch` — fetched from torvalds/linux by full commit SHA
+  (the 10 IDs are pinned in `scripts/build-kernel.sh`); `sha256sum -c` gate at
+  every build. One of the ten (`edfaa81d...`) was already present in the
+  Ubuntu 44 base; the suite records `ALREADY_PRESENT` instead of failing.
+- Alignment fix — applied by the builder with a source-drift guard; the
+  upstream lineage is documented in "References" below.
+
+### Scripting pitfalls found and handled
+- `set -e` + command substitution: a failing `grep` inside
+  `VAR="$(... | tail -1 | grep -oE ...)"` silently kills the script (the
+  substitution inherits the failure). Guard all such substitutions.
+- `sudo -v` fails without a TTY even when `sudo -n` is permitted by sudoers;
+  transient systemd units must use `sudo -n true` (or run unprivileged with
+  pre-authorized commands).
+- `unattended-upgrades` holds `/var/lib/dpkg/lock-frontend` unpredictably;
+  build scripts should wait for the lock rather than abort.
+- `rsync --delete` into a git working tree destroys `.git` unless
+  `--exclude=.git` is used.
+- The maintainer's all-in-one v07 `--build-only` mode references
+  `ALL_GPUS_BEFORE`, which is only populated on the install path; headless
+  build-only runs abort under `set -e`. This repo's `build-kernel.sh` is an
+  independent reimplementation and does not use that pipeline.
+
+## Validation method (how PASS is defined)
+
+1. Install via one-time GRUB boot (`grub-reboot`), permanent default untouched.
+2. Boot checks: `uname -r` = custom ABI; `dmesg` shows one
+   `XGMI: node N of M-node hive detected` line per die; `PSP load kdb failed`
+   count is zero; largest 64-bit prefetchable BAR >= 32 GiB per die.
+3. `rocm-smi --showtopo`: XGMI links, 1 hop, within each hive.
+4. Promotion only after PASS; then a full cold-boot cycle (host power cycle +
+   VM boot from default) must reproduce step 2 with the same results.
+5. Benchmarks or workloads must additionally validate *output correctness*
+   (greedy text smoke), not throughput alone — throughput metrics can look
+   excellent on corrupted models.
+
+## Known issues and open questions
+
+- The 10-commit PCI chain + one-line alignment correction is a stopgap until
+  upstream's general placement rework merges; expect churn and re-validate
+  when re-basing.
+- `verify-kernel.sh` BAR check uses lspci text parsing; exotic locales or
+  busybox-ish `lspci` builds may need adjustment.
+- Custom ABIs are deliberately `apt-mark hold`-ed: security updates to the
+  Ubuntu base are NOT auto-applied; re-cut a release on each base bump that
+  matters.
+- vfio close-reset on QEMU exit performs a bus reset regardless of a blanked
+  `reset_method`; VFIO device reset blocking and hive-safe VM lifecycle
+  management are hypervisor-side concerns outside this repo.
+
+## References
+
+- PCIe sizing regression report and analysis (Mac Pro 2019, W6800X Duo):
+  lore.kernel.org/linux-pci — N. Britton, 2026-09-03
+  (`20260903063124.9316-1-nbritton@exabit.io`); amd-gfx mirror
+  `lists.freedesktop.org/archives/amd-gfx/2026-October/154219.html`.
+  As of 2026-11: no formal `[PATCH]` submitted; reporter's one-line analysis
+  adopted here; maintainers' general rework (`[PATCH v5 00/14] PCI: Resource
+  placement algorithm fixes`, I. Järvinen, 2026-11-06) unmerged — not carried.
+- Defective commit first shipped: `3958bf16e2fe` ("PCI: Stop over-estimating
+  bridge window size").
+- Mac Pro 2019 Ubuntu AI/ML platform guide (Reddit, maintainer-authored):
+  referenced from `patches/suite/MacPro2019LocalAI-AllInOne-v07.sh` header.
+- Upstream kernel: torvalds/linux commit SHAs pinned in
+  `scripts/build-kernel.sh`; Ubuntu kernel packaging conventions
+  (Debian Kernel Handbook, kernel-team docs).
+
+## Public identity policy
+
+This repository contains the maintainer's GitHub identity only (account name,
+profile picture, and the `macpro2019localai` project branding in version
+strings). Build machines, internal hostnames, network addresses and private
+paths are intentionally excluded from source, metadata, debs (via injected
+build identity) and documentation.
