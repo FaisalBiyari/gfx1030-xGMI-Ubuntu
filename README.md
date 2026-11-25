@@ -1,16 +1,16 @@
 # gfx1030-xGMI-Ubuntu
 
 A patched Ubuntu 26.04 LTS kernel for AMD Navi 21 (gfx1030) GPUs — Radeon Pro
-W6800X, W6900X, W6800, W6900 and RX 6800/6900 class hardware, developed on the
+W6800X, W6800X Duo, W6900X, W6800, V620 and RX 6800/6900 class hardware, developed on the
 Mac Pro 2019 and validated under Proxmox VFIO.
 
-**Purpose.** The stock Ubuntu 26.04 kernel does not enable XGMI hive logic for
+**Purpose:** The stock Ubuntu 26.04 kernel does not enable XGMI hive logic for
 Sienna Cichlid and mis-sizes PCIe bridge windows, so multi-die GPU pairs cannot
 form an Infinity Fabric hive and the second die of each Duo loses its 32 GiB
 Resizable BAR. This kernel restores both:
 
-- **XGMI hive** — peer access across all dies (`XGMI: node N of M-node hive detected`)
-- **32 GiB ReBAR** — full framebuffer aperture on every die, cold boot and warm reboot
+- **XGMI hive** — peer access across all dies (`XGMI: node N of M-node hive detected`), specific for MPX GPUs with Infinity Fabric Links (Jumper or Bridge)
+- **32 GiB ReBAR** — full framebuffer aperture on every die, cold boot and warm reboot, specific for Duo MPX GPUs
 - **PCI resource fixes** — 10 upstream bridge-window commits plus the corrective sizing line
 - **GPU peer-to-peer over PCIe** — direct peer transfers for multi-GPU MPX configurations without Infinity Fabric links, such as the Radeon Pro V620 (ACS redirection configured automatically at install, per detected topology)
 
