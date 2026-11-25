@@ -12,7 +12,7 @@ Resizable BAR. This kernel restores both:
 - **XGMI hive** — peer access across all dies (`XGMI: node N of M-node hive detected`), specific for MPX GPUs with Infinity Fabric Links (Jumper or Bridge)
 - **32 GiB ReBAR** — full framebuffer aperture on every die, cold boot and warm reboot, specific for Duo MPX GPUs
 - **PCI resource fixes** — 10 upstream bridge-window commits plus the corrective sizing line
-- **GPU peer-to-peer over PCIe** — direct peer transfers for multi-GPU MPX configurations without Infinity Fabric links, such as the Radeon Pro V620 (ACS redirection configured automatically at install, per detected topology)
+- **GPU peer-to-peer over PCIe** — direct peer transfers for multi-GPU configurations without Infinity Fabric links, such as the Radeon Pro V620 (ACS redirection configured automatically at install, per detected topology)
 
 ## Installation
 
