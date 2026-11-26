@@ -227,6 +227,13 @@ fi
 grep -q 'hypervisor the physical root complex is invisible' "$SRC/drivers/pci/p2pdma.c" || die 'p2pdma marker missing after apply'
 ok 'p2pdma VM-guest support in place (hypervisor-only relaxation)'
 
+# ------------------------------------------ archive-only dep stripping -----
+# linux-modules for a CUSTOM ABI would otherwise depend on
+# linux-main-modules-{zfs,v4l2loopback}-<custom-abi> companion packages that
+# only exist for stock Canonical ABIs. v07 stripped these at install; the
+# pinned builder now strips them at build (control rewrite), matching the
+# v1.1.0 release semantics for all future ABIs.
+
 # --------------------------------------------------- custom ABI version -----
 banner "ABI -> $KREL"
 CHANGELOG='debian.master/changelog'

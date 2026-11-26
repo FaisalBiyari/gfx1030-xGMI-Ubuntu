@@ -44,3 +44,9 @@
   VFIO/iommufd dma-buf hosts (gfx1030-xGMI-pve >= 7.0.14-31-xgmi).
 - builder: `CUSTOM_ABI_NUM=4145`, suffix `+macpro2019localai+iflbpcidyn08vm01`,
   p2pdma apply-stage + provenance line `p2pdma_vm_guest=yes`.
+- Builder fix (found on first 4145 build): `linux-modules-<custom-abi>.deb`
+  declared Depends on `linux-main-modules-{zfs,v4l2loopback}-<custom-abi>`
+  (stock-ABI-only companions) making it uninstallable; the v07 installer had
+  always stripped these but `build-kernel.sh` did not. Deps now stripped.
+  Cosmetic known gap: generated control Version stays `7.0.0-44.44` while the
+  ABI name/suffix is correct — package name carries the ABI, co-installable.
