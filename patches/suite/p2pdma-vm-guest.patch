@@ -1,0 +1,63 @@
+From: Ziyad Biyari <ziyad@home.lab>
+Subject: [PATCH] pci/p2pdma: allow THRU_HOST_BRIDGE mapping for hypervisor guests
+
+When running as a guest, the physical root complex is not visible to the
+guest kernel: cpu_supports_p2pdma() looks for AMD family silicon that is
+absent (Intel hosts / emulated CPUs) and host_bridge_whitelist() can only
+see the emulated host bridge (e.g. Q35 8086:29c0), so every through-
+host-bridge path is declared NOT_SUPPORTED regardless of actual capability.
+
+This prevents legitimate device passthrough P2P: with VFIO/iommufd BAR
+dma-buf support, the HOST has already decided and enabled what the passed
+through endpoints may reach; the guest whitelist gate then spuriously
+blocks drivers (e.g. amdgpu PCIe P2P between passed-through GPUs under a
+single virtual host bridge).
+
+Relax the gate only when all of the following hold:
+  - running under a hypervisor (CPUID hypervisor bit), and
+  - provider and client hang off the same virtual host bridge.
+
+Hardware hosts are unaffected. The guest cannot use this to reach anything
+its host did not already map for it.
+
+Signed-off-by: Ziyad Biyari <ziyad@home.lab>
+---
+ drivers/pci/p2pdma.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+--- a/drivers/pci/p2pdma.c
++++ b/drivers/pci/p2pdma.c
+@@ -19,6 +19,10 @@
+ #include <linux/seq_buf.h>
+ #include <linux/xarray.h>
+ 
++#ifdef CONFIG_X86
++#include <asm/cpufeature.h>
++#endif
++
+ struct pci_p2pdma {
+ 	struct gen_pool *pool;
+ 	bool p2pmem_published;
+@@ -765,6 +769,22 @@
+ 	acs_redirects = true;
+ 
+ map_through_host_bridge:
++#ifdef CONFIG_X86
++	/*
++	 * Under a hypervisor the physical root complex is invisible:
++	 * neither the CPU check nor the hardware whitelist can describe
++	 * what actually exists. If the hypervisor exposes both endpoints
++	 * under one virtual host bridge, the routing and isolation
++	 * decision has already been made by the host kernel that owns
++	 * the IOMMU domain (e.g. VFIO/iommufd passthrough). Let the
++	 * guest drivers judge P2P on the topology they were actually
++	 * given.
++	 */
++	if (boot_cpu_has(X86_FEATURE_HYPERVISOR) &&
++	    pci_find_host_bridge(provider->bus) ==
++	    pci_find_host_bridge(client->bus))
++		goto done;
++#endif
+ 	if (!cpu_supports_p2pdma() &&
+ 	    !host_bridge_whitelist(provider, client, acs_redirects)) {
+ 		if (verbose)

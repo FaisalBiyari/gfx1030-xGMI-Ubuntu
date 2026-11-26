@@ -36,8 +36,8 @@ UBUNTU_CODENAME='resolute'                 # refuses silently-codename-drift
 EXPECTED_SERIES='7.0.0'
 PIN_SOURCE_VERSION='7.0.0-44.44'           # exact Canonical ABI this suite is validated against
 PIN_STOCK_KREL='7.0.0-44-generic'
-CUSTOM_ABI_NUM=4144                        # v1.1.0 ABI: 4100+44 keeps stock-ABI reference; co-installable with 4044
-LOCAL_SUFFIX='macpro2019localai+iflbpcidyn08'
+CUSTOM_ABI_NUM=4145                        # VM-P2PDMA test ABI (4144 + p2pdma vm-guest patch; co-installable)
+LOCAL_SUFFIX='macpro2019localai+iflbpcidyn08vm01'
 PIN_RUST_VERSION='1.93.1'                  # rustc-1.93 package
 PIN_RUST_LLVM='21.1.8'
 PIN_CLANG_PACKAGE='clang-21'
@@ -216,6 +216,17 @@ else
 fi
 ok 'V620 powercap floor in place (other boards unaffected: PCI-ID gated)'
 
+# -------------------------------------------------- VM P2PDMA guest support -
+if git -C "$SRC" apply --reverse --check "$PATCH_DIR_REPO/suite/p2pdma-vm-guest.patch" 2>/dev/null; then
+  info 'p2pdma vm-guest patch already applied'
+else
+  git -C "$SRC" apply --check "$PATCH_DIR_REPO/suite/p2pdma-vm-guest.patch" ||
+    die 'p2pdma vm-guest patch does not apply cleanly (drift?) — refusing to guess'
+  git -C "$SRC" apply "$PATCH_DIR_REPO/suite/p2pdma-vm-guest.patch" || die 'p2pdma vm-guest apply failed'
+fi
+grep -q 'hypervisor the physical root complex is invisible' "$SRC/drivers/pci/p2pdma.c" || die 'p2pdma marker missing after apply'
+ok 'p2pdma VM-guest support in place (hypervisor-only relaxation)'
+
 # --------------------------------------------------- custom ABI version -----
 banner "ABI -> $KREL"
 CHANGELOG='debian.master/changelog'
@@ -321,7 +332,7 @@ fi
   echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"
   echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
   echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
-  echo "pci_chain=${PCI_COMMITS[*]}"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"
+  echo "pci_chain=${PCI_COMMITS[*]}"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"; echo "p2pdma_vm_guest=yes"
 } > "$OUT/MANIFEST.txt"
 ok "$found debs + SHA256SUMS + MANIFEST.txt in $OUT"
 echo; echo "DONE. Install on the same-class machine:"

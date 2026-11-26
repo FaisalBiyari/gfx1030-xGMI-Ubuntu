@@ -32,3 +32,15 @@
   re-verification with `scripts/verify-kernel.sh`.
 - `build-kernel.sh` hard-fails on any version or toolchain drift; to re-baseline,
   update the `PIN_*` block and re-run the health checks in `docs/COMPATIBILITY.md`.
+
+## v1.2.0 (in progress — ABI 4145)
+- NEW `patches/suite/p2pdma-vm-guest.patch`: hypervisor-only relaxation of
+  `drivers/pci/p2pdma.c` through-host-bridge gate. In a VM, `cpu_supports_p2pdma()`
+  (needs AMD-family silicon) and `host_bridge_whitelist()` (only sees the emulated
+  root bridge) can never pass, so amdgpu refuses PCIe P2P between passed-through
+  GPUs. The patch permits `PCI_P2PDMA_MAP_THRU_HOST_BRIDGE` only when the CPUID
+  hypervisor bit is set AND provider and client sit under the SAME virtual host
+  bridge. Bare-metal behavior byte-identical. Enables in-VM P2P on
+  VFIO/iommufd dma-buf hosts (gfx1030-xGMI-pve >= 7.0.14-31-xgmi).
+- builder: `CUSTOM_ABI_NUM=4145`, suffix `+macpro2019localai+iflbpcidyn08vm01`,
+  p2pdma apply-stage + provenance line `p2pdma_vm_guest=yes`.
