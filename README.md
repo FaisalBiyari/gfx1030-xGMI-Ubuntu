@@ -82,3 +82,6 @@ bash patches/suite/MacPro2019LocalAI-AllInOne-v07.sh --acs-report   # read-only 
 
 GPL-2.0 (derived from the Linux kernel). Ubuntu and upstream copyrights retained.
 Not affiliated with Canonical, Apple, AMD, or the Linux kernel project.
+
+## v1.3.0 (current)
+Bare-metal V620 P2P: p2pdma_force_host_bridge flag — 12.2 GiB/s same-backplane verified. See CHANGELOG.md for the four-element recipe.

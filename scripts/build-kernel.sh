@@ -36,8 +36,8 @@ UBUNTU_CODENAME='resolute'                 # refuses silently-codename-drift
 EXPECTED_SERIES='7.0.0'
 PIN_SOURCE_VERSION='7.0.0-44.44'           # exact Canonical ABI this suite is validated against
 PIN_STOCK_KREL='7.0.0-44-generic'
-CUSTOM_ABI_NUM=4145                        # VM-P2PDMA test ABI (4144 + p2pdma vm-guest patch; co-installable)
-LOCAL_SUFFIX='macpro2019localai+iflbpcidyn08vm01'
+CUSTOM_ABI_NUM="${CUSTOM_ABI_NUM:-4344}"   # override via env; v1.3.0 default
+LOCAL_SUFFIX='macpro2019localai+iflbpcidyn09'
 PIN_RUST_VERSION='1.93.1'                  # rustc-1.93 package
 PIN_RUST_LLVM='21.1.8'
 PIN_CLANG_PACKAGE='clang-21'
@@ -227,6 +227,17 @@ fi
 grep -q 'hypervisor the physical root complex is invisible' "$SRC/drivers/pci/p2pdma.c" || die 'p2pdma marker missing after apply'
 ok 'p2pdma VM-guest support in place (hypervisor-only relaxation)'
 
+# --------------------------------------------- bare P2PDMA force switch -----
+if git -C "$SRC" apply --reverse --check "$PATCH_DIR_REPO/suite/p2pdma-bare-force.patch" 2>/dev/null; then
+  info 'p2pdma bare-force patch already applied'
+else
+  git -C "$SRC" apply --check "$PATCH_DIR_REPO/suite/p2pdma-bare-force.patch" ||
+    die 'p2pdma bare-force patch does not apply cleanly (drift?) — refusing to guess'
+  git -C "$SRC" apply "$PATCH_DIR_REPO/suite/p2pdma-bare-force.patch" || die 'p2pdma bare-force apply failed'
+fi
+grep -q 'early_param("p2pdma_force_host_bridge"' "$SRC/drivers/pci/p2pdma.c" || die 'bare-force marker missing'
+ok 'p2pdma bare-force switch in place (cmdline-gated)'
+
 # ------------------------------------------ archive-only dep stripping -----
 # linux-modules for a CUSTOM ABI would otherwise depend on
 # linux-main-modules-{zfs,v4l2loopback}-<custom-abi> companion packages that
@@ -334,12 +345,36 @@ if [[ -d "$WORK/pristine" ]]; then
         | sed "s|$WORK/pristine/||;s|^+++ .*$|+++ $f|;s|^--- .*$|--- $f|"
     done ) > "$OUT/all-patches-vs-pristine.diff" || true
 fi
+banner 'custom-ABI dep strip (stock-only linux-main-modules companions)'
+OUT="$OUT" python3 - <<'STRIP_PY'
+import subprocess, glob, os, shutil
+from pathlib import Path
+for deb in glob.glob(os.environ["OUT"] + "/linux-modules-*.deb"):
+    root = deb + ".root"
+    subprocess.run(["dpkg-deb", "-R", deb, root], check=True)
+    ctl = Path(root, "DEBIAN/control"); s = ctl.read_text()
+    if "main-modules" not in s:
+        shutil.rmtree(root); print("STRIP: nothing to do in", os.path.basename(deb)); continue
+    outl = []
+    for line in s.splitlines():
+        if line.startswith("Depends:"):
+            keep = [d.strip() for d in line[len("Depends:"):].split(",") if "main-modules" not in d]
+            if keep: outl.append("Depends: " + ", ".join(keep))
+        else:
+            outl.append(line)
+    ctl.write_text("\n".join(outl) + "\n")
+    subprocess.run(["dpkg-deb", "-b", root, deb], check=True)
+    shutil.rmtree(root)
+    print("STRIPPED", os.path.basename(deb))
+STRIP_PY
+ok 'deps stripped for custom ABI'
+
 ( cd "$OUT" && sha256sum ./*.deb > SHA256SUMS )
 {
   echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"
   echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
   echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
-  echo "pci_chain=${PCI_COMMITS[*]}"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"; echo "p2pdma_vm_guest=yes"
+  echo "pci_chain=${PCI_COMMITS[*]}"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"; echo "p2pdma_vm_guest=yes"; echo "p2pdma_bare_force=yes"
 } > "$OUT/MANIFEST.txt"
 ok "$found debs + SHA256SUMS + MANIFEST.txt in $OUT"
 echo; echo "DONE. Install on the same-class machine:"
