@@ -91,15 +91,16 @@ especially on a production hypervisor.
 
 ## Kernel image configuration
 
-The builder checks the image package before accepting it as an output.
-The installer checks the image before dpkg installation. Both require
+The builder and installer check the target modules package as part of
+[package qualification](PACKAGE-QUALIFICATION.md), before accepting the
+sealed bundle or invoking dpkg. Both require
 IOMMU support, Intel and AMD IOMMU drivers and interrupt remapping built
 in, exactly one translated default domain, and no forced or nonempty
 built-in command line. The audit reads the exact regular boot/config
 member using dpkg-deb/tar without extracting files or executing scripts.
 
 ```bash
-python3 scripts/iommu_policy.py --check-image /path/to/image.deb
+python3 scripts/package_integrity.py verify --abi 4345 --directory /path/to/debs --manifest-sha256 TRUSTED_SHA256
 python3 scripts/iommu_policy.py --check-config /path/to/kernel.config
 ```
 
