@@ -25,6 +25,20 @@ inline int sum(unsigned ranks, std::size_t index, unsigned iteration, unsigned e
     for (unsigned r = 0; r < ranks; ++r) result += input(r, index, iteration, epoch);
     return result;
 }
+constexpr unsigned gemm_cols = 32, gemm_inner = 16;
+inline int matrix_a(unsigned rank, std::size_t row, unsigned k, unsigned it, unsigned ep) {
+    return input(rank, row * gemm_inner + k, it, ep) % 3;
+}
+inline int matrix_b(unsigned rank, unsigned k, unsigned col, unsigned it, unsigned ep) {
+    return input(rank, k * gemm_cols + col, it ^ 0x55U, ep) % 3;
+}
+inline int partial(unsigned rank, std::size_t index, unsigned it, unsigned ep) {
+    int value = 0;
+    for (unsigned k=0;k<gemm_inner;++k)
+        value += matrix_a(rank,index/gemm_cols,k,it,ep) *
+                 matrix_b(rank,k,index%gemm_cols,it,ep);
+    return value;
+}
 inline std::size_t send_count(const std::string &op, std::size_t n, unsigned ranks) {
     return op == "reduce-scatter" ? n * ranks : n;
 }
@@ -34,6 +48,11 @@ inline std::size_t recv_count(const std::string &op, std::size_t n, unsigned ran
 inline int output(const std::string &op, unsigned rank, unsigned ranks,
                   std::size_t i, std::size_t n, unsigned iteration, unsigned epoch) {
     if (op == "all-reduce") return sum(ranks, i, iteration, epoch);
+    if (op == "sharded-gemm") {
+        int value=0;
+        for (unsigned r=0;r<ranks;++r) value+=partial(r,i,iteration,epoch);
+        return value;
+    }
     if (op == "all-gather") return input(static_cast<unsigned>(i / n), i % n, iteration, epoch);
     if (op == "reduce-scatter") return sum(ranks, rank * n + i, iteration, epoch);
     if (op == "broadcast") return input((iteration + epoch) % ranks, i, iteration, epoch);
