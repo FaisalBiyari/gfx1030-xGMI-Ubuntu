@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+- Correction 10: replace the disabled all-in-one installer body with an
+  inert retirement notice; preserve its original implementation in Git
+  history. No project systemd promotion service is installed or enabled.
+- Add a read-only legacy automation audit of known unit files, activation
+  links, aliases, helper references, pending state and live systemd manager
+  evidence. Require a clean audit for installation, managed boot operations
+  and native ACS discovery/planning/verification. Keep retirement manual
+  and document recovery when managed rollback is blocked by a conflict.
+- Add the legacy migration guide and 13 synthetic tests. All five relevant
+  regression suites pass (77 tests). Actual Ubuntu systemd migration and
+  boot recovery remain unqualified. Historical release assets unchanged.
 - Correction 9: add stable GRUB entry and boot-file validation, conservative
   saved-default layout checks and a persistent root-private boot journal.
   Require an observed known-good one-shot boot before package installation;
@@ -96,7 +107,9 @@
 - Builder: custom-ABI dependency strip (stock-only `linux-main-modules-{zfs,v4l2loopback}`
   deps removed from `linux-modules` debs pre-checksum) — fixes `dpkg -i` failures.
 - Kernel is one of FOUR required elements for >10 GiB/s bare-metal P2P; boot-time
-  surgery automation ships as `bare-p2p.service` (recipe in docs).
+  surgery automation was referred to as `bare-p2p.service` in the historical
+  notes. No maintained unit is supplied on main; see legacy migration.
+  This historical recipe is not a supported development configuration.
 
 ## v1.2.0
 - p2pdma VM-guest patch, ABI 4145, in-VM P2P enablement (host half: gfx1030-xGMI-pve repo).
