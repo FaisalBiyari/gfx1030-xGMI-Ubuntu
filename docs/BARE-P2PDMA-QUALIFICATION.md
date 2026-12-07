@@ -39,6 +39,11 @@ mode or isolation protections just to pass this test. This patch does
 not configure them. If the physical path or isolation cannot be
 verified, leave the local exception disabled.
 
+Follow [IOMMU qualification](IOMMU-QUALIFICATION.md) before installation.
+Preserve translated default DMA, especially on Mac Pro T2 storage; the
+historical per-device identity-domain recipe is not a qualified baseline.
+The native exception does not override these installation and ACS gates.
+
 Read-only baseline evidence: uname -r, /proc/cmdline, lspci -Dnnk,
 lspci -Dtv, lspci -Dvv, relevant IOMMU groups and host kernel logs.
 Record PCI identities, kernel/firmware/ROCm versions and actual BAR
