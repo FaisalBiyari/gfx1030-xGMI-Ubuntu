@@ -1,102 +1,94 @@
 #!/usr/bin/env bash
-# =============================================================================
-# gfx1030-xGMI-Ubuntu — install the 5 published .deb packages, safely.
-# =============================================================================
-# Usage:
-#   sudo ./install-debs.sh [debs-dir]            install + hold, no boot change
-#   sudo ./install-debs.sh --trial [debs-dir]    install + ONE-TIME boot test
-#   sudo ./install-debs.sh --default [debs-dir]  install + make permanent default
-#   --no-p2p                        compatibility flag; ACS is always skipped
-#
-# --trial:  next boot uses the new kernel exactly once (grub-reboot).
-#           After reboot run:  verify-kernel.sh  (exit 0 = good)
-#           then:  sudo grub-set-default saved-style promote (see README)
-# Never configure ACS automatically. Review the separate, read-only ACS plan.
-# Previous persistent overrides are not automatically removed.
-# Nothing is removed. Previous kernels stay installed and bootable.
-# =============================================================================
+# Install exactly one approved development kernel bundle. Boot scheduling
+# and promotion are deliberately disabled pending Correction 9.
 set -Eeuo pipefail
-export LC_ALL=C DEBIAN_FRONTEND=noninteractive
-MODE=install; DIR=
-for a in "$@"; do case "$a" in
-  --trial) MODE=trial ;; --default) MODE=default ;; --no-p2p) : ;;
-  *) DIR="$a" ;;
-esac; done
-DIR="${DIR:-./debs}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
 
-die(){ echo "[ERROR] $*" >&2; exit 1; }
+die(){ printf '[ERROR] %s\n' "$*" >&2; exit 1; }
+usage(){
+  cat <<'EOF'
+Usage: sudo ./scripts/install-debs.sh --manifest-sha256 TRUSTED_SHA256 [--abi 4345] DIRECTORY
+       ./scripts/install-debs.sh --help
+Install a new ABI only; requires an independently approved manifest digest.
+--no-p2p is a compatibility no-op. No trial scheduling or default promotion.
+EOF
+}
+
+ABI=4345; DIR=; DIGEST=; ABI_SEEN=0
+while (( $# )); do
+  case "$1" in
+    --help|-h) usage; exit 0 ;;
+    --manifest-sha256)
+      [[ -z "$DIGEST" && $# -ge 2 ]] || die 'one manifest digest required'
+      DIGEST="$2"; shift 2 ;;
+    --abi)
+      [[ "$ABI_SEEN" == 0 && $# -ge 2 ]] || die 'one ABI required'
+      ABI="$2"; ABI_SEEN=1; shift 2 ;;
+    --no-p2p) shift ;;
+    --trial|--default) die 'boot scheduling/promotion disabled pending Correction 9; install only' ;;
+    -*) die "unknown option: $1" ;;
+    *) [[ -z "$DIR" ]] || die 'one package directory required'; DIR="$1"; shift ;;
+  esac
+done
+[[ "$DIGEST" =~ ^[a-f0-9]{64}$ && -n "$DIR" ]] || { usage >&2; die 'approved digest and directory required'; }
+[[ "$ABI" =~ ^4[0-9]{3}$ && "$ABI" -ge 4345 ]] || die 'unqualified ABI'
 [[ "$(id -u)" == 0 ]] || die 'run with sudo'
-# An old managed drop-in can silently affect every kernel, including fallback.
-if [[ -e /etc/default/grub.d/gfx1030-xgmi-p2p.cfg || -L /etc/default/grub.d/gfx1030-xgmi-p2p.cfg ]]; then
-  die 'legacy ACS drop-in present; review and retire it using docs/ACS-QUALIFICATION.md before installing'
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -f "$SCRIPT_DIR/package_integrity.py" ]] || die 'package validator missing'
+
+# Trust this checkout as privileged executable code. Never run it from
+# an unreviewed or concurrently writable checkout.
+. /etc/os-release
+[[ "${ID:-}" == ubuntu && "${VERSION_ID:-}" == 26.04 &&
+   "$(uname -m)" == x86_64 && "$(dpkg --print-architecture)" == amd64 ]] ||
+  die 'Ubuntu 26.04 amd64 required'
+for t in python3 dpkg dpkg-deb dpkg-query apt-get apt-mark depmod modinfo flock grub-editenv; do
+  command -v "$t" >/dev/null || die "missing tool: $t"
+done
+# Cooperative lock for this installer, not a replacement for dpkg locks.
+exec 9>/run/lock/gfx1030-kernel-install.lock
+flock -n 9 || die 'another project install is running'
+if grub-editenv /boot/grub/grubenv list | grep -q '^next_entry=.'; then
+  die 'one-time boot already pending; resolve before installation'
 fi
-# Audit known boot sources before any package or boot mutation.
-[[ -f "$SCRIPT_DIR/gpu-p2p-detect.py" ]] || die 'ACS boot-source audit missing'
-python3 "$SCRIPT_DIR/gpu-p2p-detect.py" --check-clean || die 'ACS boot-source audit failed; restore stock baseline first'
-[[ -f "$SCRIPT_DIR/iommu_policy.py" ]] || die 'IOMMU policy audit missing'
-python3 "$SCRIPT_DIR/iommu_policy.py" --check-install || die 'IOMMU policy audit failed; review docs/IOMMU-QUALIFICATION.md'
-. /etc/os-release; [[ "${VERSION_ID:-}" == "26.04" ]] || die 'Ubuntu 26.04 required'
-command -v grub-editenv >/dev/null || die 'grub tools missing'
-if command -v mokutil >/dev/null && mokutil --sb-state 2>/dev/null | grep -qi 'enabled'; then
-  die 'Secure Boot is ON — this kernel is unsigned. Disable Secure Boot first.'
-fi
-[[ -d "$DIR" ]] || die "no debs directory: $DIR"
 
-mapfile -t DEBS < <(ls "$DIR"/linux-image-unsigned-7.0.0-4[0-9][0-9][0-9]-generic_*.deb \
-                    "$DIR"/linux-modules-7.0.0-4[0-9][0-9][0-9]-generic_*.deb \
-                    "$DIR"/linux-headers-7.0.0-4[0-9][0-9][0-9]_*.deb \
-                    "$DIR"/linux-headers-7.0.0-4[0-9][0-9][0-9]-generic_*.deb \
-                    "$DIR"/linux-lib-rust-7.0.0-4[0-9][0-9][0-9]-generic_*.deb 2>/dev/null)
-(( ${#DEBS[@]} == 5 )) || die "expected 5 custom packages in $DIR, found ${#DEBS[@]}:
-  linux-image-unsigned-*  linux-modules-*  linux-headers-common  linux-headers-generic  linux-lib-rust-*"
+python3 "$SCRIPT_DIR/gpu-p2p-detect.py" --check-clean || die 'ACS audit failed'
+python3 "$SCRIPT_DIR/iommu_policy.py" --check-install || die 'IOMMU audit failed'
+STAGE=$(mktemp -d /var/tmp/gfx1030-install.XXXXXXXX)
+cleanup(){ rm -rf -- "$STAGE"; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-if [[ -s /var/lib/dpkg/info/linux-modules-*-40[0-9][0-9]-generic.list ]]; then :; fi   # informational
-IMAGE_DEB=$(printf '%s\n' "${DEBS[@]}" | grep image-unsigned)
-KREL=$(dpkg-deb -f "$IMAGE_DEB" Package); KREL=${KREL#linux-image-unsigned-}
-echo "[INFO] installing $KREL (${#DEBS[@]} packages)"
+python3 "$SCRIPT_DIR/package_integrity.py" stage --abi "$ABI" --directory "$DIR" \
+  --stage "$STAGE" --manifest-sha256 "$DIGEST"
+NAMES=$(python3 "$SCRIPT_DIR/package_integrity.py" names --abi "$ABI")
+mapfile -t BASENAMES <<< "$NAMES"
+(( ${#BASENAMES[@]} == 5 )) || die 'invalid validated package list'
+DEBS=(); HOLD_PKGS=()
+for name in "${BASENAMES[@]}"; do
+  DEBS+=("$STAGE/$name")
+  HOLD_PKGS+=("$(dpkg-deb -f "$STAGE/$name" Package)")
+done
+KREL="7.0.0-$ABI-generic"
+python3 "$SCRIPT_DIR/package_integrity.py" preflight --abi "$ABI" --directory "$STAGE"
 
-# checksum gate if the release folder shipped SHA256SUMS
-if [[ -s "$DIR/SHA256SUMS" ]]; then (cd "$DIR" && sha256sum -c SHA256SUMS) || die 'deb checksum mismatch'; fi
-
-python3 "$SCRIPT_DIR/iommu_policy.py" --check-image "$IMAGE_DEB" || die 'target kernel IOMMU defaults are unqualified'
-
-dpkg -i "${DEBS[@]}" || die 'dpkg failed — no boot entry changes were made'
-depmod -a "$KREL" || die 'depmod failed'
-[[ -s /boot/vmlinuz-$KREL && -s /boot/initrd.img-$KREL ]] || die 'boot files missing after install'
-modinfo -k "$KREL" amdgpu >/dev/null || die 'amdgpu module missing from new kernel'
-
-# hold: apt must never auto-remove/upgrade this custom ABI
-HOLD_PKGS=()
-for d in "${DEBS[@]}"; do HOLD_PKGS+=("$(dpkg-deb -f "$d" Package)"); done
-apt-mark hold "${HOLD_PKGS[@]}" >/dev/null
-echo "[OK] installed + held: ${HOLD_PKGS[*]}"
-
-# ACS policy is independent of package installation and boot promotion.
-echo '[INFO] ACS settings unchanged; use the separate read-only qualification workflow.'
-
-CURRENT=$(uname -r)
-case "$MODE" in
-  trial)
-    [[ "$CURRENT" != "$KREL" ]] || { echo "[INFO] already running $KREL"; exit 0; }
-    command -v grub-reboot >/dev/null || die 'grub-reboot missing (grub-common)'
-    if grub-editenv /boot/grub/grubenv list | grep -q '^next_entry=.'; then
-      die 'a one-time boot is already pending — inspect: grub-editenv list'
-    fi
-    grub-reboot "Advanced options for Ubuntu>Ubuntu, with Linux $KREL" \
-      || grub-reboot "Ubuntu, with Linux $KREL" \
-      || die 'grub-reboot failed; install done but no trial scheduled'
-    echo "[OK] ONE-TIME boot into $KREL scheduled. Current default ($CURRENT) is untouched."
-    echo "     reboot now, log in, run: ./verify-kernel.sh"
-    ;;
-  default)
-    grub-set-default "Advanced options for Ubuntu>Ubuntu, with Linux $KREL" 2>/dev/null \
-      || grub-set-default "Ubuntu, with Linux $KREL" \
-      || die 'grub-set-default failed'
-    update-grub >/dev/null
-    echo "[OK] $KREL is now the PERMANENT GRUB default (old kernels remain in the menu)."
-    ;;
-  *)
-    echo "[OK] installed only. Boot options:  sudo ./install-debs.sh --trial   or   --default"
-    ;;
-esac
+# No apt repair, forced dependencies, removal, upgrade, or package download.
+# The simulation is not transactional; normal kernel maintainer scripts
+# can change initramfs and GRUB. Stop on errors, never claim automatic rollback.
+echo "[INFO] Installing validated $KREL; kernel maintainer scripts may update boot files."
+dpkg -i "${DEBS[@]}" || die 'dpkg failed; partial package or boot changes possible; do not reboot'
+python3 "$SCRIPT_DIR/package_integrity.py" installed --abi "$ABI" ||
+  die 'post-install package verification failed; do not reboot'
+depmod -a "$KREL" || die 'depmod failed; do not reboot'
+[[ -s "/boot/vmlinuz-$KREL" && -s "/boot/initrd.img-$KREL" && -s "/boot/config-$KREL" ]] ||
+  die 'target boot files missing; do not reboot'
+modinfo -k "$KREL" amdgpu >/dev/null || die 'AMDGPU module missing; do not reboot'
+python3 "$SCRIPT_DIR/iommu_policy.py" --check-config "/boot/config-$KREL" ||
+  die 'installed target configuration invalid; do not reboot'
+apt-mark hold "${HOLD_PKGS[@]}" || die 'package hold failed; do not reboot'
+python3 "$SCRIPT_DIR/package_integrity.py" installed --abi "$ABI"
+echo '[OK] Packages installed and held; no explicit boot scheduling or promotion performed.'
+echo '[NOTICE] Kernel hooks may regenerate GRUB; inspect actual boot entries/default before reboot.'
