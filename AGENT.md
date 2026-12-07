@@ -92,10 +92,26 @@ addresses, or paths appear here.
 4. Independently qualify boot, storage, GPU, IOMMU, workload and fallback
    gates, including cold/warm boot cycles. Promotion requires a reviewed
    receipt tied to the observed trial and exact package bundle.
-5. Actual peer-memory and collective/workload validation belong to
-   Corrections 12 and 13; do not infer correctness from throughput.
+5. Use the separate HIP worker and directed-pair runner documented in
+   `docs/NUMERICAL-P2P-QUALIFICATION.md` for actual peer-memory validation.
+   Numerical PASS is distinct from observed SDMA/physical routing;
+   collective/workload validation belongs to Correction 13.
 
 ## Known issues and open questions
+
+- Correction 12 (unreleased): explicit directed-pair HIP numerical
+  validation in `validation/`. Independent SM writes/reads, HIP peer copies
+  with peer SDMA requested on/off, staged reference and bidirectional
+  transfers; exact before/after payload and guard checks. The runner
+  rejects missing or malformed evidence, identity changes and incomplete
+  coverage. Actual engine and route remain UNVERIFIED. Synthetic run
+  47908361957 passed 119 Python methods plus the C++ pattern test.
+  Compile-only run 47910139798 built the gfx1030 HIP worker using Ubuntu
+  26.04 distribution HIP 7.1 and Clang 21.1.8. First compile-only run
+  reached binary inspection but lacked the file utility; replaced it
+  with readelf and pinned the observed Ubuntu image digest. Physical
+  GPU execution and independent routing evidence are still required.
+  See `docs/NUMERICAL-P2P-QUALIFICATION.md`.
 
 - Correction 11 (unreleased): the shared read-only hardware verifier
   compares exact release/package/config/module evidence, PCI identity,
@@ -107,7 +123,8 @@ addresses, or paths appear here.
   47893216940 completed the six synthetic suites (103 tests total, 26
   hardware tests), including profile tests. Full patched-kernel build,
   real sysfs/driver integration and physical qualification remain pending.
-  See `docs/HARDWARE-QUALIFICATION.md`; numerical P2P is NOT_TESTED.
+  See `docs/HARDWARE-QUALIFICATION.md`; the metadata wrapper still
+  reports numerical P2P as NOT_TESTED.
 
 - Correction 10 (unreleased): the historical v07 filename is an inert
   retirement notice; its original implementation remains in Git history.
