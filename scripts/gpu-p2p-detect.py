@@ -14,6 +14,7 @@ import sys
 
 BDF = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]$")
 REDIR = ("ReqRedir", "CmpltRedir", "EgressCtrl")
+ACS_BITS = ("SrcValid", "TransBlk", *REDIR, "UpstreamFwd", "DirectTrans")
 LEGACY = Path("/etc/default/grub.d/gfx1030-xgmi-p2p.cfg")
 
 
@@ -73,9 +74,10 @@ class Device:
 def inventory(root):
     devices = {}
     for p in sorted(root.iterdir()):
-        if not BDF.fullmatch(p.name):
-            continue
+        require(BDF.fullmatch(p.name), f"unexpected PCI entry: {p.name}")
         real = p.resolve(strict=True)
+        if root == Path("/sys/bus/pci/devices"):
+            require(real.is_relative_to(Path("/sys/devices")), f"unexpected PCI path: {p.name}")
         ancestry = tuple(a for a in real.parts if BDF.fullmatch(a))
         require(ancestry and ancestry[-1] == p.name and len(set(ancestry)) == len(ancestry),
                 f"invalid physical path for {p.name}")
@@ -158,7 +160,7 @@ def read_config(bdf):
     return result.stdout
 
 
-def config_state(d, config):
+def acs_registers(d, config):
     s = config(d.bdf)
     types = re.findall(r"^\s*Capabilities:.*\bExpress \(v\d+\) ([^\n]+)$", s, re.M)
     allowed = ("Root Port", "Upstream Port", "Downstream Port") if d.bridge else ("Endpoint",)
@@ -169,17 +171,23 @@ def config_state(d, config):
     ctl = re.findall(r"^\s*ACSCtl:\s*(.+)$", s, re.M)
     if not cap and not ctl:
         require("Access Control Services" not in s, f"unreadable ACS fields: {d.bdf}")
-        return ()
+        return {"cap": [], "ctl": []}
     require(len(cap) == len(ctl) == 1, f"missing or ambiguous ACS fields: {d.bdf}")
-    enabled = []
-    for name in REDIR:
+    supported, enabled = [], []
+    for name in ACS_BITS:
         a = re.findall(r"\b" + name + r"([+-])", cap[0])
         b = re.findall(r"\b" + name + r"([+-])", ctl[0])
         require(len(a) == len(b) == 1 and not (a == ["-"] and b == ["+"]),
                 f"inconsistent ACS {name}: {d.bdf}")
+        if a == ["+"]:
+            supported.append(name)
         if b == ["+"]:
             enabled.append(name)
-    return tuple(enabled)
+    return {"cap": supported, "ctl": enabled}
+
+
+def config_state(d, config):
+    return tuple(bit for bit in acs_registers(d, config)["ctl"] if bit in REDIR)
 
 
 def check_host_ownership(devices):
@@ -241,9 +249,12 @@ def fingerprint(devices):
 
 
 def snapshot_digest(devices, config, cmdline):
+    # Only stable topology/capability fields; volatile counters are not consent inputs.
     data = {"inventory": [asdict(d) for d in sorted(devices.values(), key=lambda d: d.bdf)],
-            "config": {d.bdf: config(d.bdf) for d in devices.values() if d.bridge or d.gpu
-                       or d.cls >> 8 == 0x0403}, "cmdline": cmdline}
+            "config": {d.bdf: [line.strip() for line in config(d.bdf).splitlines()
+                              if re.search(r"Express \(v\d+\)|SltCap:|ACSCap:|ACSCtl:|Access Control Services", line)]
+                       for d in devices.values() if d.bridge or d.gpu or d.cls >> 8 == 0x0403},
+            "cmdline": cmdline}
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
@@ -266,6 +277,13 @@ def affected_gpus(roots, devices):
     return sorted(d.bdf for d in devices.values() if d.gpu and any(r in d.ancestry for r in roots))
 
 
+def scoped_acs(roots, devices, config):
+    # Include the selected subtree and every ancestor, even untargeted root ports.
+    scope = {a for root in roots for a in devices[root].ancestry}
+    scope.update(d.bdf for d in devices.values() if any(r in d.ancestry for r in roots))
+    return {devices[b].selector: acs_registers(devices[b], config) for b in sorted(scope)}
+
+
 def make_plan(roots, approved_gpus, devices, config):
     bridges, targets = collect(roots, devices, config)
     require(sorted(approved_gpus) == affected_gpus(roots, devices),
@@ -274,12 +292,13 @@ def make_plan(roots, approved_gpus, devices, config):
     option = "pci=disable_acs_redir=" + ";".join(targets)
     require(len(option) < 2048, "ACS option exceeds x86 command-line budget")
     return {"schema": 1, "roots": sorted(roots), "gpus": sorted(approved_gpus), "fingerprint": fingerprint(devices),
-            "bridges": bridges, "targets": targets, "trial_option": option}
+            "bridges": bridges, "targets": targets, "trial_option": option,
+            "baseline_acs": scoped_acs(roots, devices, config)}
 
 
 def verify_plan(plan, devices, config, cmdline):
     require(isinstance(plan, dict) and set(plan) == {"schema", "roots", "gpus", "fingerprint", "bridges",
-                                                    "targets", "trial_option"} and plan["schema"] == 1,
+                                                    "targets", "trial_option", "baseline_acs"} and plan["schema"] == 1,
             "invalid plan schema")
     require(all(isinstance(plan[k], list) and all(isinstance(v, str) for v in plan[k])
                 for k in ("roots", "gpus", "bridges", "targets")), "invalid plan lists")
@@ -293,6 +312,20 @@ def verify_plan(plan, devices, config, cmdline):
     require(plan["trial_option"] == expected, "plan option does not match targets")
     check_cmdline(cmdline, expected)
     require(not active, "ACS redirect still active on selected switch ports")
+    actual = scoped_acs(plan["roots"], devices, config)
+    baseline = plan["baseline_acs"]
+    require(isinstance(baseline, dict) and baseline.keys() == actual.keys(), "missing ACS baseline")
+    for selector, now in actual.items():
+        old = baseline[selector]
+        require(isinstance(old, dict) and set(old) == {"cap", "ctl"} and
+                all(isinstance(old[k], list) and all(b in ACS_BITS for b in old[k])
+                    and len(old[k]) == len(set(old[k])) for k in ("cap", "ctl")),
+                "invalid baseline ACS fields")
+        target = selector in plan["targets"]
+        require(not target or any(bit in REDIR for bit in old["ctl"]), "target lacked active baseline redirect")
+        expected_ctl = [bit for bit in old["ctl"] if not target or bit not in REDIR]
+        require(now["cap"] == old["cap"] and now["ctl"] == expected_ctl,
+                f"unexpected ACS capability/control change: {selector}")
 
 
 def check_boot_sources(root=Path("/")):
@@ -338,6 +371,7 @@ def main():
         plan = json.loads(read(args.verify_plan))
         verify_plan(plan, devices, read_config, cmdline)
         read_config.cache_clear()
+        check_boot_sources()
         verify_plan(plan, inventory(Path("/sys/bus/pci/devices")), read_config, read(Path("/proc/cmdline")))
         print("ACS_PLAN=VERIFIED (not proof of isolation or P2P correctness)")
     elif args.plan:
