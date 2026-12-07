@@ -155,7 +155,21 @@ def parse_entry(text, release):
     require(sum(a.startswith('root=') for a in args) == 1, 'missing or ambiguous root argument')
     require(not any(a.startswith(('init=', 'rdinit=', 'BOOT_IMAGE=')) or a in ('single', 'recovery', 'emergency')
                     for a in args), 'non-normal boot entry')
+    # The generated search commands may have separate hinted/unhinted
+    # branches; both must select the same filesystem as the boot artifacts.
+    roots = []
+    for line in body:
+        if re.match(r'^\s*search\s', line):
+            tokens = shlex.split(line.strip())
+            require('--fs-uuid' in tokens and '--set=root' in tokens and
+                    len(tokens) >= 4 and re.fullmatch(UUID, tokens[-1]),
+                    'unsupported boot filesystem search')
+            roots.append(tokens[-1])
+    require(roots and len(set(roots)) == 1, 'missing or ambiguous boot filesystem UUID')
+    require(not any(re.match(r'^\s*(?:configfile|source|chainloader|normal|loopback)\b', l)
+                    for l in body), 'indirect boot commands unsupported')
     return {'id': parent + '>' + ident, 'linux': commands[0][1], 'args': args,
+            'search_uuid': roots[0],
             'initrds': commands[1][1:],
             'body_sha256': hashlib.sha256('\n'.join(body).encode()).hexdigest()}
 
@@ -227,6 +241,9 @@ def snapshot(release):
                                                 for p in paths), 'boot artifacts not on one verified filesystem')
     require(run(['grub-probe', '--target=fs_uuid', str(ENV)]).strip() == boot_uuid,
             'boot artifacts and environment filesystem differ')
+    require(entry['search_uuid'].lower() == boot_uuid.lower(),
+            'entry search UUID does not identify the verified boot filesystem')
+    entry['header_sha256'] = hashlib.sha256(section(text, '00_header').encode()).hexdigest()
     entry['boot_uuid'] = boot_uuid
     entry['files'] = {str(p): digest(p) for p in paths}
     entry['release'] = release
