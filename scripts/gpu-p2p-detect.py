@@ -49,6 +49,7 @@ class Device:
     vf: bool
     vfs: int
     group: tuple
+    group_type: str
 
     @property
     def bridge(self):
@@ -93,8 +94,12 @@ def inventory(root):
         external = any(read(p / name) != '0' for name in ('external_facing', 'untrusted')
                        if (p / name).exists())
         group = ()
+        group_type = ""
         if (p / "iommu_group").is_symlink():
-            group_dir = (p / "iommu_group").resolve(strict=True) / "devices"
+            group_path = (p / "iommu_group").resolve(strict=True)
+            group_dir = group_path / "devices"
+            if (group_path / "type").exists():
+                group_type = read(group_path / "type")
             members = sorted(group_dir.iterdir())
             require(all(BDF.fullmatch(m.name) and m.resolve(strict=True) == (root / m.name).resolve(strict=True)
                         for m in members), f"inconsistent IOMMU group at {p.name}")
@@ -103,12 +108,13 @@ def inventory(root):
         devices[p.name] = Device(p.name, ancestry, hexfield(p / "vendor"), hexfield(p / "device"),
                                  hexfield(p / "subsystem_vendor"), hexfield(p / "subsystem_device"),
                                  hexfield(p / "revision", 0xff), external,
-                                 hexfield(p / "class", 0xffffff), driver, override, vf, vfs, group)
+                                 hexfield(p / "class", 0xffffff), driver, override, vf, vfs, group, group_type)
     require(devices, "no PCI devices detected")
     for d in devices.values():
         require(all(a in devices and devices[a].bridge for a in d.ancestry[:-1]),
                 f"incomplete bridge ancestry: {d.bdf}")
-        require(all(a in devices and devices[a].group == d.group for a in d.group),
+        require(all(a in devices and devices[a].group == d.group and devices[a].group_type == d.group_type
+                    for a in d.group),
                 f"inconsistent IOMMU membership: {d.bdf}")
     return devices
 
@@ -126,27 +132,31 @@ def native_check():
     require(flags and all("hypervisor" not in f.split() for f in flags), "hypervisor flag or missing CPU flags")
 
 
+def has_acs_option(text):
+    return bool(re.search(r"disable[-_]acs[-_]redir|config[-_]acs|pcie[-_]acs[-_]override|acs[-_]override", text))
+
+
 def check_cmdline(cmdline, expected=None):
-    """No other local ACS, obvious IOMMU bypass or VFIO boot parameters."""
+    """Allow only the exact standalone planned ACS token; reject known bypasses."""
     found = []
     for token in cmdline.split():
-        if token.startswith("pci="):
-            for option in token[4:].split(","):
-                if option.startswith("disable_acs_redir="):
-                    found.append("pci=" + option)
-                elif option.startswith(("config_acs=", "acs_override=")):
-                    raise ValueError("conflicting ACS configuration")
-        require(not token.startswith(("pcie_acs_override", "vfio-pci.ids=", "vfio_pci.ids=",
-                                      "rd.driver.pre=vfio", "iommu.passthrough=1",
-                                      "intel_iommu=off", "amd_iommu=off")),
+        if has_acs_option(token):
+            require(expected is not None and token == expected,
+                    "unexpected or malformed ACS override")
+            found.append(token)
+        # Do not accept ambiguous quoting or aliases for security-sensitive options.
+        normalized = token.replace('"', '').replace("'", '').replace('-', '_')
+        key, _, value = normalized.partition('=')
+        require(not (key.startswith(("vfio", "pcie_acs_override")) or
+                     (key in ("rd.driver.pre", "rd.driver.blacklist", "modprobe.blacklist") and
+                      ("vfio" in value or "amdgpu" in value)) or
+                     (key == "iommu.passthrough" and value not in ("0", "false", "n", "no")) or
+                     (key in ("intel_iommu", "amd_iommu") and "off" in value.split(','))),
                 f"conflicting ownership/isolation option: {token}")
-        if token.startswith("iommu="):
-            require(not set(token[6:].split(",")) & {"off", "soft", "pt"},
+        if key == "iommu":
+            require(not set(value.split(",")) & {"off", "soft", "pt"},
                     f"unqualified IOMMU policy: {token}")
-    require(found == ([expected] if expected else []), "unexpected or duplicate ACS override")
-    # Linux parses comma-separated pci= suboptions; the ACS list itself uses semicolons.
-    require(not re.search(r"(?:^|\s)pci=[^\s]*disable_acs_redir=[^\s]*,[0-9a-fA-F]{4}:", cmdline),
-            "invalid comma-separated ACS list")
+    require(found == ([expected] if expected else []), "missing or duplicate ACS override")
 
 
 @lru_cache(maxsize=None)
@@ -220,7 +230,8 @@ def evaluate(root, devices, config):
             require(d.driver in ("", "pcieport"), f"non-native bridge driver: {d.bdf}")
             require(any(d.bdf in g.ancestry for g in gpus), f"unused bridge branch: {d.bdf}")
         else:
-            require(d.group, f"endpoint has no IOMMU group: {d.bdf}")
+            require(d.group and d.group_type in ("DMA", "DMA-FQ"),
+                    f"endpoint lacks a translated DMA IOMMU group: {d.bdf}")
             audio = (d.cls >> 8 == 0x0403 and d.vendor == 0x1002 and d.device == 0xab28
                      and d.driver == "snd_hda_intel"
                      and any(g.bdf[:-1] == d.bdf[:-1] and g.ancestry[:-1] == d.ancestry[:-1]
@@ -244,6 +255,7 @@ def fingerprint(devices):
     for d in sorted(devices.values(), key=lambda d: d.bdf):
         row = asdict(d)
         row.pop("group")  # ACS can legitimately merge groups; verify closure anew.
+        row.pop("group_type")  # Require translated endpoint groups on every collection.
         rows.append(row)
     return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
 
@@ -338,7 +350,7 @@ def check_boot_sources(root=Path("/")):
             continue
         for line in path.read_text().splitlines():
             if not line.lstrip().startswith("#"):
-                require(not re.search(r"disable_acs_redir|config_acs|pcie_acs_override", line),
+                require(not has_acs_option(line),
                         f"existing ACS configuration in {path}; review and retire before trial")
 
 
@@ -360,7 +372,7 @@ def main():
     check_boot_sources()
     cmdline = read(Path("/proc/cmdline"))
     if args.check_clean:
-        require(not re.search(r"disable_acs_redir|config_acs|pcie_acs_override", cmdline),
+        require(not has_acs_option(cmdline),
                 "active ACS override; return to clean baseline")
         print("ACS_BOOT_SOURCES=NO_KNOWN_OVERRIDE (not attestation)")
         return
@@ -392,7 +404,8 @@ def main():
         for d in devices.values():
             print(f"PCI {d.bdf} {d.vendor:04x}:{d.device:04x}:{d.subvendor:04x}:{d.subdevice:04x} "
                   f"rev={d.revision:02x} driver={d.driver or 'none'} group={','.join(d.group)} "
-                  f"path={d.selector} override={d.override!r} vf={d.vf} vfs={d.vfs} external={d.external}")
+                  f"group_type={d.group_type or 'unknown'} path={d.selector} "
+                  f"override={d.override!r} vf={d.vf} vfs={d.vfs} external={d.external}")
         print(f"SNAPSHOT_SHA256={snapshot_digest(devices, read_config, cmdline)}")
         all_targets = set()
         for d in devices.values():
