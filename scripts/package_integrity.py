@@ -9,8 +9,9 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import tarfile
 
-from iommu_policy import check_image
+from iommu_policy import check_config
 
 DEFAULT_ABI = '4345'
 VERSION_SUFFIX = '.44+macpro2019localai+iflbpcidyn10'
@@ -124,6 +125,61 @@ def stage_bundle(source, dest, abi, approved_digest):
     return krel
 
 
+def payload(path, pkg, krel):
+    """Inspect required payload members without extracting or running scripts."""
+    base = krel.removesuffix('-generic')
+    hdr = 'usr/src/linux-headers-'
+    module = re.compile(r'(?:usr/)?lib/modules/' + re.escape(krel) +
+                        r'/kernel/drivers/gpu/drm/amd/amdgpu/amdgpu\.ko(?:\.(?:zst|xz|gz))?')
+    required = {}
+    if pkg.startswith('linux-image-unsigned-'):
+        required['image'] = lambda n: n == 'boot/vmlinuz-' + krel
+    elif pkg.startswith('linux-modules-'):
+        required['config'] = lambda n: n == 'boot/config-' + krel
+        required['system-map'] = lambda n: n == 'boot/System.map-' + krel
+        required['amdgpu'] = lambda n: module.fullmatch(n) is not None
+    elif pkg == 'linux-headers-' + krel:
+        required['release'] = lambda n: n == hdr + krel + '/include/config/kernel.release'
+        required['symvers'] = lambda n: n == hdr + krel + '/Module.symvers'
+    elif pkg == 'linux-headers-' + base:
+        required['common-header'] = lambda n: n == hdr + base + '/include/linux/module.h'
+    else:
+        required['rust'] = lambda n: krel in n.split('/') or ('linux-headers-' + krel) in n.split('/')
+    found = set()
+    proc = subprocess.Popen(['dpkg-deb', '--fsys-tarfile', str(path)], stdout=subprocess.PIPE)
+    try:
+        with tarfile.open(fileobj=proc.stdout, mode='r|') as tar:
+            for member in tar:
+                name = member.name.removeprefix('./')
+                require(not name.startswith('/') and '..' not in name.split('/'), 'unsafe archive member: ' + name)
+                if 'rust' in required:
+                    if required['rust'](name) and name.endswith('.rlib') and member.isfile() and member.size > 0:
+                        found.add('rust')
+                    continue
+                for role, matches in required.items():
+                    if not matches(name):
+                        continue
+                    require(role not in found and member.isfile() and member.size > 0,
+                            'invalid or duplicate required payload: ' + name)
+                    found.add(role)
+                    if role in ('config', 'release'):
+                        require(member.size <= 2 * 1024**2, 'oversized config or release member')
+                        value = tar.extractfile(member).read().decode('utf-8')
+                        if role == 'config':
+                            check_config(value)
+                        else:
+                            require(value.strip() == krel, 'headers kernel.release mismatch')
+        while proc.stdout.read(65536):
+            pass
+        require(proc.wait(timeout=30) == 0 and found == required.keys(),
+                f'missing or unreadable payload in {path.name}: {sorted(required.keys() - found)}')
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+
+
 def validate_packages(directory, abi):
     krel, version, expected = bundle_spec(abi)
     require({p.name for p in directory.iterdir() if p.name.endswith('.deb')} == expected.keys(),
@@ -136,8 +192,7 @@ def validate_packages(directory, abi):
         require(not any('linux-main-modules-' in f.get(key, '') for key in ('depends', 'pre-depends')),
                 'unresolved archive-only companion dependency: ' + name)
         fields.append(f)
-        if pkg.startswith('linux-image-unsigned-'):
-            check_image(path)
+        payload(path, pkg, krel)
     return fields
 
 
@@ -184,7 +239,9 @@ def check_simulation(text, expected, version):
         if not match:
             continue
         action, pkg, rest = match.groups()
-        pkg = pkg.split(':', 1)[0]
+        if ':' in pkg:
+            pkg, arch = pkg.split(':', 1)
+            require(arch == dict(expected.values()).get(pkg), 'APT selected another architecture')
         require(action in actions and pkg in want and pkg not in actions[action], 'unexpected APT action: ' + line)
         require(rest.lstrip().startswith('(' + version + ' '), 'APT selected another version: ' + line)
         actions[action].add(pkg)
@@ -303,7 +360,7 @@ def main():
         else:
             require(args.package is not None, 'modules package required')
             repack_modules(args.package, args.abi)
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as exc:
         p.exit(1, f'PACKAGE_INTEGRITY=FAIL: {exc}\n')
 
 
