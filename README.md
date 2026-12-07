@@ -17,7 +17,7 @@ Resizable BAR. This kernel restores both:
 
 ## Installation
 
-**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit, ACS, IOMMU, package-integrity, managed GRUB and legacy automation retirement changes.
+**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit, ACS, IOMMU, package-integrity, managed GRUB, legacy automation retirement and hardware evidence verification changes.
 Existing v1.3.0 binaries are unchanged and do not contain these changes.
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
@@ -136,7 +136,28 @@ sudo bash scripts/configure-gpu-p2p.sh --report
 See [ACS qualification and migration](docs/ACS-QUALIFICATION.md) for explicit
 GPU approval, snapshot-bound trial planning and post-boot verification.
 
+## Hardware verification
+
+Use the read-only verifier on the approved development trial kernel.
+First discover the hardware; then prepare independently reviewed local
+expectations using the illustrative profiles in
+[hardware qualification](docs/HARDWARE-QUALIFICATION.md).
+
+```bash
+sudo ./scripts/verify-kernel.sh
+sudo ./scripts/verify-kernel.sh --expect /path/to/local-expectations.json
+sudo ./scripts/verify-p2p.sh --expect /path/to/local-expectations.json
+```
+
+The kernel verifier returns 0 for metadata PASS, 1 for FAIL and 2 for
+INCOMPLETE, including discovery without expectations. The P2P wrapper
+returns 1 on metadata failure or 2 with P2P=NOT_TESTED; no numerical
+peer-transfer validation is supplied at this stage. Standalone GPUs
+need no XGMI hive and BAR/VRAM minima are per device. A metadata PASS
+is not physical qualification or authorization for permanent promotion.
+
 ## Documentation
+- `docs/HARDWARE-QUALIFICATION.md` — expectation schema, examples, verifier exit codes and physical qualification boundaries
 
 - `docs/TECHNICAL.md` — what the patches change and why
 - `docs/COMPATIBILITY.md` — supported hardware, VM notes, health checks
