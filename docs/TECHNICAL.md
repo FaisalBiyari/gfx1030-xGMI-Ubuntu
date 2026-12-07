@@ -294,5 +294,36 @@ Digest validation is not publisher authentication. Trusted code and
 package origin, actual archive contents and full pinned build qualification
 remain essential. The simulation is not transactional and normal kernel
 hooks can update initramfs and GRUB. The installer does not promise
-rollback, and explicit trial/default modes are disabled pending
-Correction 9. See [PACKAGE-QUALIFICATION.md](PACKAGE-QUALIFICATION.md).
+rollback. The managed boot workflow is separate and requires a known-good
+probe before installation. See [PACKAGE-QUALIFICATION.md](PACKAGE-QUALIFICATION.md).
+
+## 9. GRUB trial, promotion and rollback safety (Correction 9)
+
+The managed boot tool checks the generated saved-default header, unique
+advanced entry IDs, exact kernel/initramfs paths, filesystem UUID and
+running kernel arguments. It accepts only the reviewed plain ext4 boot
+layout and refuses unsupported retry paths. A known-good one-time boot
+probe must be observed before installation; userspace grubenv writes
+alone are not proof of bootloader consumption.
+
+The root-private journal records the machine, boot identities, approved
+package manifest, fallback and target entry snapshots and generated
+configuration digest. The installer shares its lock, records intent
+before dpkg, and verifies the original saved default after package hooks.
+Journal writes use fsync and atomic rename; grubenv and journal writes
+are not a joint transaction. Arming, installing, promoting and rollback
+intent states expose interrupted operations.
+
+Trial scheduling preserves the saved fallback. Confirmation requires a
+new boot into the exact target with the one-time entry consumed.
+Promotion requires a matching operator-reviewed qualification receipt
+and digest from the observed trial boot, exact package metadata, holds,
+boot evidence and unchanged fallback. Receipt gate values are operator
+assertions, not independently executed physical tests.
+
+Rollback checks the recorded fallback and refuses unrelated selections;
+it restores the saved entry without validating the failed target or
+removing packages. No automatic reboot, watchdog, raw environment restore
+or global GRUB configuration rewrite is provided. Real boot, package
+hook and recovery qualification remains pending. See
+[GRUB-QUALIFICATION.md](GRUB-QUALIFICATION.md).
