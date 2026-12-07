@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import stat
 
 BDF = re.compile(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]')
 PCI_ID = re.compile(r'(?:[0-9a-f]{4}:){3}[0-9a-f]{4}')
@@ -71,7 +72,7 @@ def parse_bars(text):
         require(len(fields) == 3, 'malformed PCI resource row')
         start, end, flags = (int(x, 16) for x in fields)
         require(all(0 <= x <= U64 for x in (start, end, flags)), 'resource value out of range')
-        if flags & PREF64 != PREF64 or flags & BAD_FLAGS:
+        if flags & PREF64 != PREF64 or flags & 0x1f00 != 0x200 or flags & BAD_FLAGS:
             continue
         require(start > 0 and end >= start and index < 5, 'invalid assigned 64-bit BAR')
         size = end - start + 1
@@ -182,6 +183,9 @@ def load_expected(path):
             require(k not in result, 'duplicate expectation field: ' + k)
             result[k] = v
         return result
+    st = path.stat()
+    require(stat.S_ISREG(st.st_mode) and 0 < st.st_size <= 65536,
+            'expectation must be a bounded regular file')
     data = json.loads(path.read_text(), object_pairs_hook=unique)
     require(isinstance(data, dict) and set(data) == {'schema', 'release', 'gpus', 'hives'}
             and type(data['schema']) is int and data['schema'] == 1, 'invalid expectation schema')
@@ -190,10 +194,12 @@ def load_expected(path):
     require(isinstance(data['gpus'], dict) and 1 <= len(data['gpus']) <= 64, 'expected GPU inventory required')
     for bdf, gpu in data['gpus'].items():
         require(BDF.fullmatch(bdf) and isinstance(gpu, dict) and
-                set(gpu) == {'pci_id', 'min_bar_bytes'} and isinstance(gpu['pci_id'], str)
+                set(gpu) == {'pci_id', 'min_bar_bytes', 'min_vram_bytes', 'min_visible_vram_bytes'} and isinstance(gpu['pci_id'], str)
                 and PCI_ID.fullmatch(gpu['pci_id']) and gpu['pci_id'].startswith('1002:')
-                and type(gpu['min_bar_bytes']) is int and 0 < gpu['min_bar_bytes'] <= U64,
-                'invalid expected GPU identity or BAR requirement')
+                and all(type(gpu[k]) is int and 0 < gpu[k] <= U64 for k in
+                        ('min_bar_bytes', 'min_vram_bytes', 'min_visible_vram_bytes'))
+                and gpu['min_visible_vram_bytes'] <= gpu['min_vram_bytes'],
+                'invalid expected GPU identity, BAR or VRAM requirement')
     require(isinstance(data['hives'], list), 'expected hives must be a list')
     seen = set()
     for group in data['hives']:
@@ -214,6 +220,8 @@ def check_inventory(devices, nodes, expected):
                 'GPU identity, driver or VF mismatch: ' + bdf)
         require(d.bars and max(end-start+1 for _, start, end in d.bars) >= e['min_bar_bytes'],
                 'assigned BAR smaller than expectation: ' + bdf)
+        require(d.vram >= e['min_vram_bytes'] and d.visible >= e['min_visible_vram_bytes'],
+                'total or CPU-visible VRAM smaller than expectation: ' + bdf)
         ranges.extend((start, end, bdf, index) for index, start, end in d.bars)
     for a, b in itertools.pairwise(sorted(ranges)):
         require(a[1] < b[0], 'overlapping assigned GPU BAR ranges')
@@ -257,6 +265,28 @@ def log_evidence(log, devices):
     covered = all(any(d.bdf in line and 'amdgpu' in line.lower() for line in log.splitlines())
                   for d in devices.values())
     return faults, bool(devices) and covered
+
+
+GEOMETRY = re.compile(r'\b([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7])\b.*?'
+                      r'XGMI: node ([0-9]+) of ([0-9]+)-node hive detected')
+
+
+def check_geometry(log, devices):
+    evidence = {}
+    for bdf, physical, count in GEOMETRY.findall(log):
+        evidence.setdefault(bdf, set()).add((int(physical), int(count)))
+    missing = []
+    for d in devices.values():
+        observed = evidence.get(d.bdf, set())
+        if d.hive:
+            if not observed:
+                missing.append(d.bdf)
+            else:
+                require(observed == {(d.physical, len(d.members))},
+                        'reported fabric geometry differs from registered hive: ' + d.bdf)
+        else:
+            require(not observed, 'fabric discovery without current registered hive: ' + d.bdf)
+    return missing
 
 
 def run(args, timeout=90):
@@ -395,7 +425,8 @@ def main():
         for a, b in itertools.combinations(devices.values(), 2):
             print(f'PAIR={a.bdf},{b.bdf} topology={pair_evidence(a,b)} transfer=NOT_TESTED')
         try:
-            faults, covered = log_evidence(run(['dmesg', '--color=never']), devices)
+            log = run(['dmesg', '--color=never'])
+            faults, covered = log_evidence(log, devices)
             if faults:
                 for line in faults:
                     print('KERNEL_FAULT=' + line)
@@ -404,6 +435,12 @@ def main():
                 report.emit('INCOMPLETE', 'kernel log', 'missing per-GPU AMDGPU log evidence')
             else:
                 report.emit('PASS', 'kernel log', 'no known patterns in readable retained log; not proof of absence')
+            def geometry():
+                missing = check_geometry(log, devices)
+                if missing:
+                    raise FileNotFoundError('missing per-member fabric geometry: ' + ','.join(missing))
+                return 'consistent with live membership; not a transfer test'
+            report.check('fabric geometry corroboration', geometry)
         except (OSError, subprocess.SubprocessError) as exc:
             report.emit('INCOMPLETE', 'kernel log', exc)
         # Detect common enumeration/ownership changes during sampling.
