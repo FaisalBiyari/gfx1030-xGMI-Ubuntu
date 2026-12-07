@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Correction 3: replace automatic guest host-bridge relaxation with explicit
+  `p2pdma_vm_pair` opt-in for detected x86 KVM and selected AMD GPUs. Validate
+  all pair identities before binding, reject invalid policies, hold device
+  references, avoid caching exceptional grants by BDF, and prevent the legacy
+  native-host force override in detected guests.
+- Stage both P2PDMA patches in order; add a C mock regression harness and
+  VM qualification guide. Existing releases do not implement the new policy;
+  full pinned kernel compilation and physical qualification remain pending.
 - Correction 2: add upstream PCI commit 8cb081667377 (head alignment for
   composite resources); retain the conservative large-BAR workaround as a
   checksummed patch and validate alignment before bit scanning.
