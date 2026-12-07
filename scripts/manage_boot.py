@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Explicit, recoverable stock-policy GRUB trial and promotion workflow."""
 import argparse
+import hashlib
 import json
+import stat
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +11,6 @@ import subprocess
 import boot_state as journal
 import grub_policy as grub
 import package_integrity as pkg
-from iommu_policy import check_baseline
 
 require = pkg.require
 run = pkg.run
@@ -34,14 +35,14 @@ def running(entry):
     grub.current_matches(entry, Path('/proc/cmdline').read_text())
 
 
-def environment(saved, next_entry=''):
-    env = grub.read_env()
+def environment(saved, next_entry='', allow_failure=False):
+    env = grub.read_env(allow_failure=allow_failure)
     require(env.get('saved_entry') == saved and env.get('next_entry', '') == next_entry,
             'unexpected GRUB saved/next entry; manual recovery required')
     return env
 
 
-def write_env(saved, next_entry=''):
+def write_env(saved, next_entry='', allow_failure=False):
     # Caller has journaled the intent and verified the prior environment.
     # Never restore raw grubenv bytes or overwrite unrelated variables.
     run(['grub-editenv', str(grub.ENV), 'set', 'saved_entry=' + saved])
@@ -49,7 +50,7 @@ def write_env(saved, next_entry=''):
         run(['grub-editenv', str(grub.ENV), 'set', 'next_entry=' + next_entry])
     else:
         run(['grub-editenv', str(grub.ENV), 'unset', 'next_entry'])
-    environment(saved, next_entry)
+    environment(saved, next_entry, allow_failure=allow_failure)
 
 
 def transition(state, phase, **changes):
@@ -75,6 +76,8 @@ def verify_target(state):
     require({p for p, _ in expected.values()} <= held, 'target package holds changed')
     assert_entry(state['target'])
     run(['modinfo', '-k', state['target']['release'], 'amdgpu'])
+    run(['/usr/bin/python3', str(Path(__file__).resolve().parent / 'iommu_policy.py'),
+         '--check-config', '/boot/config-' + state['target']['release']])
 
 
 def probe():
@@ -109,11 +112,13 @@ def install_begin(abi, manifest):
     assert_entry(fallback)
     running(fallback)
     environment(fallback['id'])
-    require(state['baseline_boot'] == journal.boot_id(), 'baseline boot changed; qualify again')
+    # A later ordinary boot of the unchanged fallback is allowed only if
+    # the saved selection and exact boot arguments still match.
     krel, _, _ = pkg.bundle_spec(abi)
     require(krel != fallback['release'], 'target equals fallback')
     require(pkg.DIGEST.fullmatch(manifest), 'invalid approved manifest digest')
-    transition(state, 'installing', abi=abi, manifest_sha256=manifest, target_release=krel)
+    transition(state, 'installing', abi=abi, manifest_sha256=manifest, target_release=krel,
+               baseline_boot=journal.boot_id())
     print('INSTALL_INTENT_RECORDED')
 
 
@@ -159,11 +164,34 @@ def confirm_trial():
     print('TRIAL_BOOT_OBSERVED: physical qualification still required')
 
 
-def promote(report_digest):
+def qualification_report(path, state):
+    require(path is not None, 'operator-reviewed qualification report required')
+    st = path.lstat()
+    require(stat.S_ISREG(st.st_mode) and 0 < st.st_size <= 256 * 1024,
+            'qualification report must be a bounded regular file')
+    data = path.read_bytes()
+    require(len(data) <= 256 * 1024, 'qualification report too large')
+    report = json.loads(data)
+    require(isinstance(report, dict) and set(report) ==
+            {'schema', 'host', 'trial_boot', 'target', 'manifest_sha256', 'gates', 'operator_approval'},
+            'invalid qualification report schema')
+    require(report['schema'] == 1 and report['host'] == state['host'] and
+            report['trial_boot'] == state['trial_boot'] and report['target'] == state['target'] and
+            report['manifest_sha256'] == state['manifest_sha256'],
+            'report not bound to this trial and package bundle')
+    gates = {'boot', 'storage', 'gpu', 'iommu', 'workload', 'fallback'}
+    require(isinstance(report['gates'], dict) and set(report['gates']) == gates and
+            all(value == 'PASS' for value in report['gates'].values()) and report['operator_approval'] is True,
+            'all required qualification gates and explicit operator approval required')
+    return hashlib.sha256(data).hexdigest()
+
+
+def promote(report, report_digest):
     audit()
     state = state_for('trial-booted')
     require(state['trial_boot'] == journal.boot_id(), 'not the observed trial boot')
-    require(pkg.DIGEST.fullmatch(report_digest), 'approved qualification report SHA-256 required')
+    require(pkg.DIGEST.fullmatch(report_digest) and qualification_report(report, state) == report_digest,
+            'approved qualification report SHA-256 mismatch')
     assert_entry(state['fallback'])
     verify_target(state)
     running(state['target'])
@@ -182,7 +210,7 @@ def rollback():
                       'rolling-back', 'rollback-pending')
     fallback = state['fallback']
     assert_entry(fallback)
-    env = grub.read_env()
+    env = grub.read_env(allow_failure=True)
     known = {fallback['id']}
     if 'target' in state:
         known.add(state['target']['id'])
@@ -190,7 +218,7 @@ def rollback():
             env.get('next_entry', '') in known | {''},
             'unrelated GRUB selection; recover manually')
     transition(state, 'rolling-back', scheduled_boot=journal.boot_id())
-    write_env(fallback['id'])
+    write_env(fallback['id'], allow_failure=True)
     if os.uname().release == fallback['release']:
         running(fallback)
         transition(state, 'rolled-back')
@@ -219,6 +247,7 @@ def main():
     parser.add_argument('--abi')
     parser.add_argument('--manifest-sha256')
     parser.add_argument('--qualification-sha256')
+    parser.add_argument('--qualification-report', type=Path)
     args = parser.parse_args()
     fd = None
     try:
@@ -245,7 +274,7 @@ def main():
         elif args.action == 'install-finish':
             install_finish(args.abi)
         elif args.action == 'promote':
-            promote(args.qualification_sha256 or '')
+            promote(args.qualification_report, args.qualification_sha256 or '')
         else:
             globals()[args.action.replace('-', '_')]()
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
