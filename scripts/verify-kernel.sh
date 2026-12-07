@@ -16,6 +16,12 @@ HIVE_MIN_NODES=${HIVE_MIN_NODES:-4}
 REQUIRE_BAR=${REQUIRE_BAR:-1}
 issues=0
 
+POLICY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if ! python3 "$POLICY_DIR/iommu_policy.py" --report; then
+  echo '[FAIL] IOMMU policy audit failed; see docs/IOMMU-QUALIFICATION.md'
+  issues=$((issues+1))
+fi
+
 echo "KERNEL=$(uname -r)"
 uname -r | grep -Eq '^7\.0\.0-4[0-9]{3}-generic$' || { echo "[FAIL] not a custom gfx1030-xGMI ABI"; issues=$((issues+1)); }
 
