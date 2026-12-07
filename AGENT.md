@@ -92,6 +92,16 @@ addresses, or paths appear here.
 
 ## Known issues and open questions
 
+- Correction 3 (unreleased): guest P2PDMA exception defaults off. Exact
+  `p2pdma_vm_pair` entries bind to referenced PCI device objects at late
+  init in detected x86 KVM. No guest topology/identity check attests host
+  routing, exclusive ownership or DMA isolation. Do not auto-authorize
+  pairs or weaken ACS/IOMMU isolation to make tests pass. The native-only
+  legacy force option awaits Correction 4. Tests: `python3 tests/test-p2pdma-vm.py`.
+  See `docs/VM-P2PDMA-QUALIFICATION.md`; full compile, driver-probe ordering,
+  physical numerical transfers and lifecycle qualification remain pending.
+  Existing DMA mappings are not revoked by the new pair policy.
+
 - Correction 1 (unreleased): the IFLB patch now limits candidates to Apple
   Navi 21 MPX IDs 73ab/73a2 with subsystem vendor 106b, excludes SR-IOV VFs,
   and checks active register geometry and membership. Use a fresh pinned
