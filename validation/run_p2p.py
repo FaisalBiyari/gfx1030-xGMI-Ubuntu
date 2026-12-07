@@ -249,7 +249,8 @@ def current_boot():
 
 def write_report(path, report):
     # Create only a new report; never overwrite evidence.
-    with path.open("x") as out:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as out:
         json.dump(report, out, indent=2, allow_nan=False)
         out.write("\n")
         out.flush()
@@ -265,7 +266,7 @@ def execute(plan, worker, report):
     worker_hash = digest(worker)
     inventory = run_worker(worker, ["--list"], env, 30)
     validate_inventory(inventory, plan["gpus"])
-    report.update(boot_id=boot, worker_sha256=worker_hash, hip=inventory,
+    report.update(boot_id=boot, kernel_release=plan["release"], worker_sha256=worker_hash, hip=inventory,
                   runtime_environment={k: env.get(k) for k in ENV_KEYS},
                   routing="UNVERIFIED", results=[],
                   skips=[p for p in plan["directed_pairs"] if p["expect"] == "skip"],
@@ -318,12 +319,15 @@ def main(argv=None):
         worker = args.worker.resolve(strict=True)
         require(stat.S_ISREG(worker.stat().st_mode) and os.access(worker, os.X_OK), "worker is not executable")
         report["plan"] = plan
+        report["plan_sha256"] = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        report["runner_sha256"] = digest(Path(__file__).resolve())
         code = execute(plan, worker, report)
     except (OSError, ValueError, TypeError, KeyError, OverflowError, KeyboardInterrupt, subprocess.SubprocessError) as exc:
         report["error"] = str(exc) or type(exc).__name__
         code = 1
     if args.report and not args.dry_run:
         report["finished_unix"] = time.time()
+        report["executed_cases"] = len(report.get("results", []))
         try:
             write_report(args.report, report)
         except OSError as exc:
