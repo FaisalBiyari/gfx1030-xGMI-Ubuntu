@@ -1,0 +1,35 @@
+name: Hardware verifier regression
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/hardware-regression.yml'
+      - 'scripts/hardware_verify.py'
+      - 'scripts/verify-kernel.sh'
+      - 'scripts/verify-p2p.sh'
+      - 'tests/test-hardware-verify.py'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify checked-out source and run synthetic tests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git rev-parse HEAD
+          git status --porcelain
+          git hash-object scripts/hardware_verify.py tests/test-hardware-verify.py
+          bash -n scripts/verify-kernel.sh scripts/verify-p2p.sh
+          python3 -m py_compile scripts/hardware_verify.py tests/test-hardware-verify.py
+          python3 tests/test-hardware-verify.py
+          python3 tests/test-legacy-policy.py
+          python3 tests/test-acs-policy.py
+          python3 tests/test-iommu-policy.py
+          python3 tests/test-package-integrity.py
+          sudo -H /usr/bin/python3 tests/test-grub-policy.py
