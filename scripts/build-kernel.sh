@@ -148,7 +148,8 @@ if [[ ! -d "$WORK/pristine" ]]; then
   mkdir -p "$WORK/pristine"
   for f in drivers/pci/setup-bus.c drivers/pci/setup-res.c drivers/pci/probe.c \
            kernel/resource.c drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c \
-           drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c; do
+           drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c \
+           drivers/gpu/drm/amd/amdgpu/amdgpu_xgmi.c; do
     mkdir -p "$WORK/pristine/$(dirname $f)"; cp "$f" "$WORK/pristine/$f"
   done
 fi
@@ -160,15 +161,15 @@ ok 'source cleaned'
 
 # ------------------------------------------------------------- IFLB ---------
 banner 'IFLB (XGMI hive) — vendored patch'
-if grep -q 'MacPro2019LocalAI IFLB' drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c; then
-  info 'IFLB already applied'
+if git apply --reverse --check "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" 2>/dev/null; then
+  info 'exact IFLB patch already applied'
+elif git apply --check "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" 2>/dev/null; then
+  git apply "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" || die 'IFLB patch apply failed'
 else
-  # vendored patch was produced against this exact source; guard anyway
-  patch -p1 --dry-run -N -s -i "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" >/dev/null ||
-    die 'IFLB patch does not apply cleanly to this source (drift?) — refusing to guess'
-  patch -p1 -N -s -i "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch"
-  grep -q 'MacPro2019LocalAI IFLB' drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c || die 'IFLB markers missing after apply'
+  die 'IFLB patch neither applies nor reverses cleanly; use a fresh pinned source tree (old or partial IFLB trees are not accepted)'
 fi
+git apply --reverse --check "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" ||
+  die 'IFLB post-apply verification failed'
 ok 'IFLB patch in place'
 
 # ---------------------------------------------------- PCI upstream chain ----

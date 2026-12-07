@@ -1,86 +1,220 @@
 --- a/drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c
 +++ b/drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c
-@@ -619,6 +619,9 @@
+@@ -618,7 +618,14 @@
+ 	gmc_v10_0_set_gfxhub_funcs(adev);
  	gmc_v10_0_set_gmc_funcs(adev);
  	gmc_v10_0_set_irq_funcs(adev);
- 	gmc_v10_0_set_umc_funcs(adev);
-+	/* MacPro2019LocalAI IFLB: enable Navi21 XGMI. */
-+	if (amdgpu_ip_version(adev, GC_HWIP, 0) == IP_VERSION(10, 3, 0))
+-	gmc_v10_0_set_umc_funcs(adev);
++	gmc_v10_0_set_umc_funcs(adev);
++	/* MacPro2019LocalAI IFLB: only Apple Navi21 MPX candidates. */
++	if (adev->asic_type == CHIP_SIENNA_CICHLID &&
++	    amdgpu_ip_version(adev, GC_HWIP, 0) == IP_VERSION(10, 3, 0) &&
++	    !amdgpu_sriov_vf(adev) && adev->pdev->vendor == 0x1002 &&
++	    adev->pdev->subsystem_vendor == 0x106b &&
++	    (adev->pdev->device == 0x73ab || adev->pdev->device == 0x73a2))
 +		adev->gmc.xgmi.supported = true;
  
  	adev->gmc.shared_aperture_start = 0x2000000000000000ULL;
  	adev->gmc.shared_aperture_end =
+@@ -687,7 +694,16 @@
+ 	/* size in MB on si */
+ 	adev->gmc.mc_vram_size =
+ 		adev->nbio.funcs->get_memsize(adev) * 1024ULL * 1024ULL;
+-	adev->gmc.real_vram_size = adev->gmc.mc_vram_size;
++	adev->gmc.real_vram_size = adev->gmc.mc_vram_size;
++
++	/* Discovery precedes MC init; now validate the actual local VRAM size. */
++	if (adev->gmc.xgmi.num_physical_nodes &&
++	    (!adev->gmc.mc_vram_size ||
++	     adev->gmc.mc_vram_size > adev->gmc.xgmi.node_segment_size ||
++	     adev->gmc.fb_end > min(adev->gmc.mc_mask, AMDGPU_GMC_HOLE_START - 1))) {
++		dev_err(adev->dev, "XGMI: invalid VRAM size or MC aperture\n");
++		return -EINVAL;
++	}
+ 
+ 	if (!(adev->flags & AMD_IS_APU)) {
+ 		r = amdgpu_device_resize_fb_bar(adev);
 --- a/drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c
 +++ b/drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c
-@@ -108,10 +108,19 @@
+@@ -107,9 +107,14 @@
+ 
  static u64 gfxhub_v2_1_get_fb_location(struct amdgpu_device *adev)
  {
- 	u64 base = RREG32_SOC15(GC, 0, mmGCMC_VM_FB_LOCATION_BASE);
-+	u64 top = RREG32_SOC15(GC, 0, mmGCMC_VM_FB_LOCATION_TOP);
- 
- 	base &= GCMC_VM_FB_LOCATION_BASE__FB_BASE_MASK;
+-	u64 base = RREG32_SOC15(GC, 0, mmGCMC_VM_FB_LOCATION_BASE);
+-
+-	base &= GCMC_VM_FB_LOCATION_BASE__FB_BASE_MASK;
++	u64 base;
++
++	/* Use the validated hive base, not a second unchecked register read. */
++	if (adev->gmc.xgmi.num_physical_nodes)
++		return adev->gmc.fb_start;
++
++	base = RREG32_SOC15(GC, 0, mmGCMC_VM_FB_LOCATION_BASE);
++	base &= GCMC_VM_FB_LOCATION_BASE__FB_BASE_MASK;
  	base <<= 24;
  
-+	top &= GCMC_VM_FB_LOCATION_TOP__FB_TOP_MASK;
-+	top <<= 24;
-+
-+	/* MacPro2019LocalAI IFLB: hive framebuffer aperture.
-+	 * Preserve Ubuntu register decoding and initialize FB bounds.
-+	 */
-+	adev->gmc.fb_start = base;
-+	adev->gmc.fb_end = top;
  	return base;
- }
- 
-@@ -652,6 +661,45 @@
+@@ -652,7 +657,73 @@
  		drm_warn(adev_to_drm(adev), "failed to wait for GRBM(EA) idle\n");
  }
  
-+/* MacPro2019LocalAI IFLB: Sienna Cichlid XGMI hive discovery. */
+-const struct amdgpu_gfxhub_funcs gfxhub_v2_1_funcs = {
++/* MacPro2019LocalAI IFLB: validate Sienna Cichlid fabric geometry. */
 +static int gfxhub_v2_1_get_xgmi_info(struct amdgpu_device *adev)
 +{
-+	u32 max_num_physical_nodes;
-+	u32 max_physical_node_id;
-+	u32 xgmi_lfb_cntl = RREG32_SOC15(GC, 0, mmGCMC_VM_XGMI_LFB_CNTL);
-+	u32 max_region =
-+		REG_GET_FIELD(xgmi_lfb_cntl, GCMC_VM_XGMI_LFB_CNTL, PF_MAX_REGION);
-+	u64 seg_size;
-+	switch (adev->asic_type) {
-+	case CHIP_SIENNA_CICHLID:
-+		max_num_physical_nodes = 4;
-+		max_physical_node_id = 3;
-+		break;
-+	default:
++	u32 cntl, size_reg, base_reg, top_reg;
++	u32 max_region, nodes, node;
++	u64 segment, base, end;
++
++	/* Other gfxhub 2.1 users (including SR-IOV VFs) keep stock behavior. */
++	if (!adev->gmc.xgmi.supported)
++		return 0;
++	if (adev->asic_type != CHIP_SIENNA_CICHLID || amdgpu_sriov_vf(adev))
 +		return -EINVAL;
++
++	cntl = RREG32_SOC15(GC, 0, mmGCMC_VM_XGMI_LFB_CNTL);
++	if (cntl == U32_MAX)
++		goto invalid;
++	max_region = REG_GET_FIELD(cntl, GCMC_VM_XGMI_LFB_CNTL, PF_MAX_REGION);
++
++	/* PF_MAX_REGION == 0: no active fabric. Do not enable hive paths. */
++	if (!max_region) {
++		adev->gmc.xgmi.supported = false;
++		adev->gmc.xgmi.num_physical_nodes = 0;
++		adev->gmc.xgmi.physical_node_id = 0;
++		adev->gmc.xgmi.node_segment_size = 0;
++		return 0;
 +	}
-+	/* PF_MAX_REGION == 0 means XGMI is disabled. */
-+	if (max_region) {
-+		adev->gmc.xgmi.num_physical_nodes = max_region + 1;
-+		if (adev->gmc.xgmi.num_physical_nodes > max_num_physical_nodes)
-+			return -EINVAL;
-+		adev->gmc.xgmi.physical_node_id =
-+			REG_GET_FIELD(xgmi_lfb_cntl, GCMC_VM_XGMI_LFB_CNTL, PF_LFB_REGION);
-+		if (adev->gmc.xgmi.physical_node_id > max_physical_node_id)
-+			return -EINVAL;
-+		/* Explicit 64-bit shift avoids overflow for large hive windows. */
-+		seg_size = ((u64)REG_GET_FIELD(
-+			RREG32_SOC15(GC, 0, mmGCMC_VM_XGMI_LFB_SIZE),
-+			GCMC_VM_XGMI_LFB_SIZE, PF_LFB_SIZE)) << 24;
-+		adev->gmc.xgmi.node_segment_size = seg_size;
-+		dev_info(adev->dev,
-+			"XGMI: node %u of %u-node hive detected\n",
-+			adev->gmc.xgmi.physical_node_id,
-+			adev->gmc.xgmi.num_physical_nodes);
-+	}
++
++	nodes = max_region + 1;
++	node = REG_GET_FIELD(cntl, GCMC_VM_XGMI_LFB_CNTL, PF_LFB_REGION);
++	if (nodes > 4 || node >= nodes)
++		goto invalid;
++
++	/* Never rely on the generic synthetic hive ID for Apple fabric. */
++	if (!amdgpu_device_ip_get_ip_block(adev, AMD_IP_BLOCK_TYPE_PSP))
++		goto invalid;
++
++	size_reg = RREG32_SOC15(GC, 0, mmGCMC_VM_XGMI_LFB_SIZE);
++	base_reg = RREG32_SOC15(GC, 0, mmGCMC_VM_FB_LOCATION_BASE);
++	top_reg = RREG32_SOC15(GC, 0, mmGCMC_VM_FB_LOCATION_TOP);
++	if (size_reg == U32_MAX || base_reg == U32_MAX || top_reg == U32_MAX)
++		goto invalid;
++
++	segment = (u64)REG_GET_FIELD(size_reg, GCMC_VM_XGMI_LFB_SIZE,
++				    PF_LFB_SIZE) << 24;
++	base = (u64)(base_reg & GCMC_VM_FB_LOCATION_BASE__FB_BASE_MASK) << 24;
++	/* TOP names the final inclusive 16 MiB address block. */
++	end = (((u64)(top_reg & GCMC_VM_FB_LOCATION_TOP__FB_TOP_MASK) + 1)
++	       << 24) - 1;
++	if (!segment || end < base || segment > (end - base + 1) / nodes)
++		goto invalid;
++
++	/* Commit the geometry only after every check succeeds. */
++	adev->gmc.xgmi.num_physical_nodes = nodes;
++	adev->gmc.xgmi.physical_node_id = node;
++	adev->gmc.xgmi.node_segment_size = segment;
++	adev->gmc.fb_start = base;
++	adev->gmc.fb_end = end;
++	dev_info(adev->dev, "XGMI: node %u of %u-node hive detected\n", node, nodes);
 +	return 0;
++
++invalid:
++	/* Active but malformed fabric: abort probe rather than guess addresses. */
++	dev_err(adev->dev, "XGMI: invalid or unsupported Navi21 fabric geometry\n");
++	return -EINVAL;
 +}
 +
- const struct amdgpu_gfxhub_funcs gfxhub_v2_1_funcs = {
++const struct amdgpu_gfxhub_funcs gfxhub_v2_1_funcs = {
  	.get_fb_location = gfxhub_v2_1_get_fb_location,
  	.get_mc_fb_offset = gfxhub_v2_1_get_mc_fb_offset,
-@@ -664,4 +712,5 @@
+ 	.setup_vm_pt_regs = gfxhub_v2_1_setup_vm_pt_regs,
+@@ -663,5 +734,6 @@
+ 	.utcl2_harvest = gfxhub_v2_1_utcl2_harvest,
  	.mode2_save_regs = gfxhub_v2_1_save_regs,
  	.mode2_restore_regs = gfxhub_v2_1_restore_regs,
- 	.halt = gfxhub_v2_1_halt,
+-	.halt = gfxhub_v2_1_halt,
++	.halt = gfxhub_v2_1_halt,
 +	.get_xgmi_info = gfxhub_v2_1_get_xgmi_info,
  };
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_xgmi.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_xgmi.c
+@@ -1012,11 +1012,34 @@
+ 			adev->gmc.xgmi.node_id, adev->gmc.xgmi.hive_id);
+ 		goto exit;
+ 	}
+-	mutex_lock(&hive->hive_lock);
+-
+-	top_info = &adev->psp.xgmi_context.top_info;
+-
+-	list_add_tail(&adev->gmc.xgmi.head, &hive->device_list);
++	mutex_lock(&hive->hive_lock);
++
++	/* Apple fabric must not merge inconsistent nodes into one PSP hive. */
++	if (adev->asic_type == CHIP_SIENNA_CICHLID &&
++	    !amdgpu_sriov_vf(adev)) {
++		if (atomic_read(&hive->number_devices) >=
++		    adev->gmc.xgmi.num_physical_nodes) {
++			ret = -EINVAL;
++			goto iflb_bad_hive;
++		}
++		list_for_each_entry(tmp_adev, &hive->device_list, gmc.xgmi.head) {
++			if (tmp_adev->asic_type != CHIP_SIENNA_CICHLID ||
++			    tmp_adev->gmc.xgmi.num_physical_nodes !=
++				    adev->gmc.xgmi.num_physical_nodes ||
++			    tmp_adev->gmc.xgmi.node_segment_size !=
++				    adev->gmc.xgmi.node_segment_size ||
++			    tmp_adev->gmc.xgmi.physical_node_id ==
++				    adev->gmc.xgmi.physical_node_id ||
++			    tmp_adev->gmc.xgmi.node_id == adev->gmc.xgmi.node_id) {
++				ret = -EINVAL;
++				goto iflb_bad_hive;
++			}
++		}
++	}
++
++	top_info = &adev->psp.xgmi_context.top_info;
++
++	list_add_tail(&adev->gmc.xgmi.head, &hive->device_list);
+ 	list_for_each_entry(entry, &hive->device_list, head)
+ 		top_info->nodes[count++].node_id = entry->node_id;
+ 	top_info->num_nodes = count;
+@@ -1096,10 +1119,15 @@
+ 		}
+ 	}
+ 
+-	if (!ret)
+-		ret = amdgpu_xgmi_sysfs_add_dev_info(adev, hive);
+-
+-exit_unlock:
++	if (!ret)
++		ret = amdgpu_xgmi_sysfs_add_dev_info(adev, hive);
++	goto exit_unlock;
++
++iflb_bad_hive:
++	dev_err(adev->dev, "XGMI: rejecting inconsistent or duplicate Navi21 hive member\n");
++	adev->gmc.xgmi.hive_id = 0;
++
++exit_unlock:
+ 	mutex_unlock(&hive->hive_lock);
+ exit:
+ 	if (!ret) {
+@@ -1738,9 +1766,15 @@
+ bool amdgpu_xgmi_same_hive(struct amdgpu_device *adev,
+ 			   struct amdgpu_device *bo_adev)
+ {
+-	return (amdgpu_use_xgmi_p2p && adev != bo_adev &&
+-		adev->gmc.xgmi.hive_id &&
+-		adev->gmc.xgmi.hive_id == bo_adev->gmc.xgmi.hive_id);
++	/* A numeric ID alone is not enough after failed Navi21 registration. */
++	if (adev->asic_type == CHIP_SIENNA_CICHLID ||
++	    bo_adev->asic_type == CHIP_SIENNA_CICHLID)
++		if (!adev->hive || adev->hive != bo_adev->hive)
++			return false;
++
++	return (amdgpu_use_xgmi_p2p && adev != bo_adev &&
++		adev->gmc.xgmi.hive_id &&
++		adev->gmc.xgmi.hive_id == bo_adev->gmc.xgmi.hive_id);
+ }
+ 
+ void amdgpu_xgmi_early_init(struct amdgpu_device *adev)
