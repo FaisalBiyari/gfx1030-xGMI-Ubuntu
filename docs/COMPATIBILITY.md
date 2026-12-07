@@ -10,6 +10,7 @@
 | Secure Boot | must be disabled (kernel is unsigned) |
 | Historically tested platforms | Mac Pro 2019 (bare metal), Ubuntu 26.04 guests under Proxmox VFIO; development changes not yet hardware-qualified |
 | Development VM P2PDMA exception | Detected x86 KVM, explicit reference V620 or Apple MPX pairs; host qualification required |
+| Development native P2PDMA exception | Detected native x86; explicit eligible same-host-bridge GPU pairs, both owned by AMDGPU; host qualification required |
 
 ## XGMI vs. PCIe-only hardware
 
@@ -66,6 +67,16 @@ rocm-smi --showtopo
 
 Expected benign log on VFIO guests: `ROM [??? ...]: can't assign; bogus
 alignment` (VBIOS ROM disabled via `rombar=0`).
+
+## Native P2PDMA override
+
+The development kernel does not accept the historical global bypass.
+`p2pdma_force_host_bridge=1` must be accompanied by exact GPU declarations
+and individually qualified pair edges; zero disables the local exception.
+Only AMDGPU-owned eligible devices qualify. A device unbind, removal or
+non-AMDGPU ownership revokes its local grants for the boot.
+See [native qualification](BARE-P2PDMA-QUALIFICATION.md) for migration
+and the required physical isolation and data-integrity evidence.
 
 ## GPU peer-to-peer runtime
 
