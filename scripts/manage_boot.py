@@ -87,10 +87,11 @@ def probe():
     running(fallback)
     # Never silently change the default of an unqualified GRUB setup.
     environment(fallback['id'])
-    state = {'schema': 1, 'host': journal.host_id(), 'phase': 'probe-pending',
+    state = {'schema': 1, 'host': journal.host_id(), 'phase': 'probe-arming',
              'fallback': fallback, 'scheduled_boot': journal.boot_id()}
     journal.save(state)
     write_env(fallback['id'], fallback['id'])
+    transition(state, 'probe-pending')
     print('BASELINE_PROBE_SCHEDULED: reboot manually into the known-good kernel')
 
 
@@ -147,8 +148,9 @@ def trial():
     running(state['fallback'])
     verify_target(state)
     environment(state['fallback']['id'])
-    transition(state, 'trial-pending', scheduled_boot=journal.boot_id())
+    state = transition(state, 'trial-arming', scheduled_boot=journal.boot_id())
     write_env(state['fallback']['id'], state['target']['id'])
+    transition(state, 'trial-pending')
     print('TRIAL_SCHEDULED: reboot manually; fallback remains the saved default')
 
 
@@ -205,8 +207,8 @@ def promote(report, report_digest):
 def rollback():
     # No target verification: rollback must remain possible after target failure.
     grub.check_layout()
-    state = state_for('probe-pending', 'baseline', 'installing', 'installed',
-                      'trial-pending', 'trial-booted', 'promoting', 'promoted',
+    state = state_for('probe-arming', 'probe-pending', 'baseline', 'installing', 'installed',
+                      'trial-arming', 'trial-pending', 'trial-booted', 'promoting', 'promoted',
                       'rolling-back', 'rollback-pending')
     fallback = state['fallback']
     assert_entry(fallback)
@@ -239,11 +241,20 @@ def confirm_rollback():
     print('ROLLED_BACK: fallback boot observed; packages retained')
 
 
+def archive():
+    grub.check_layout()
+    state = state_for('rolled-back')
+    assert_entry(state['fallback'])
+    running(state['fallback'])
+    environment(state['fallback']['id'])
+    print('ARCHIVED=' + str(journal.archive()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('status', 'probe', 'confirm-baseline', 'install-begin',
                         'install-finish', 'trial', 'confirm-trial', 'promote', 'rollback',
-                        'confirm-rollback'))
+                        'confirm-rollback', 'archive'))
     parser.add_argument('--abi')
     parser.add_argument('--manifest-sha256')
     parser.add_argument('--qualification-sha256')
