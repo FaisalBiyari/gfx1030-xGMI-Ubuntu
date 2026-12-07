@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 case "${1:---report}" in
-  --report|--plan|--verify-plan|--help|-h)
+  --report|--plan|--verify-plan|--check-clean|--help|-h)
     exec python3 "$HERE/gpu-p2p-detect.py" "$@"
     ;;
   --disable)
