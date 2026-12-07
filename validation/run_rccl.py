@@ -44,7 +44,7 @@ def validate_plan(plan):
     common.require(any(set(g) == set(gpus) for g in groups), "full approved GPU group required")
     counts = plan["counts"]
     common.require(isinstance(counts, list) and 2 <= len(counts) <= 8 and
-                   all(common.integer(x, 1, 1024**2) for x in counts) and
+                   all(common.integer(x, 32, 1024**2) and x % 32 == 0 for x in counts) and
                    len(set(counts)) == len(counts) and min(counts) <= 1024 and
                    max(counts) >= 65536, "require small and large distinct element counts")
     common.require(common.integer(plan["iterations"], len(gpus), 128), "iterations must cover all roots")
@@ -61,6 +61,9 @@ def make_cases(plan):
                   iterations=plan["iterations"], epochs=plan["epochs"])
              for group, op, dtype, count in itertools.product(plan["rank_groups"], OPS, DTYPES,
                                                               sorted(plan["counts"]))]
+    cases += [dict(ranks=group, op="sharded-gemm", dtype="float32", count=count,
+                   iterations=plan["iterations"], epochs=plan["epochs"])
+              for group, count in itertools.product(plan["rank_groups"], sorted(plan["counts"]))]
     common.require(len(cases) <= MAX_CASES, "too many cases")
     return cases
 
@@ -128,7 +131,10 @@ def execute(plan, worker, report):
     for case in cases:
         stable()
         report["active_case"] = case
-        report["collectives"] = "FAIL"
+        if case["op"] == "sharded-gemm":
+            report["workload"] = "FAIL"
+        else:
+            report["collectives"] = "FAIL"
         print(f"CASE {len(report['results'])+1}/{len(cases)} {case}", flush=True)
         args = [str(case[k]) for k in ("op", "dtype", "count", "iterations", "epochs")] + case["ranks"]
         result = common.run_worker(worker, args, env, plan["timeout_seconds"])
@@ -139,7 +145,7 @@ def execute(plan, worker, report):
     final = common.run_worker(worker, ["--list"], env, 30)
     validate_inventory(final, plan)
     common.require(final == inv, "HIP/RCCL inventory changed")
-    report["collectives"] = report["status"] = "PASS"
+    report["collectives"] = report["workload"] = report["status"] = "PASS"
     return 0
 
 
