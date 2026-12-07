@@ -9,8 +9,9 @@
   and unexpected APT actions; verify actual installed packages and holds.
 - Fix builder report staging, require fresh output and exact package selection,
   and request the Ubuntu companion-dependency build switch rather than
-  repacking finished archives. Add package qualification and 17 synthetic
-  regression tests. Explicit boot scheduling and promotion remain disabled
+  repacking finished archives. Add package qualification and 24 synthetic
+  regression tests, including fail-closed storage evidence and omitted
+  companion module checks. Explicit boot scheduling and promotion remain disabled
   pending Correction 9. Full pinned build, real installation and hook/boot
   recovery qualification remain pending; historical releases unchanged.
 - Correction 7: preserve translated default DMA and add a read-only IOMMU
