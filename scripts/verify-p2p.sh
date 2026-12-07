@@ -32,6 +32,13 @@ rec(){ local s=$1 g=$2 m=$3
 
 KV=$(uname -r)
 echo "== gfx1030-xGMI-Ubuntu P2P verification (kernel $KV) =="
+POLICY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if python3 "$POLICY_DIR/iommu_policy.py" --report; then
+  rec WARN iommu "policy audit clean; actual DMA isolation and routing not tested"
+else
+  rec FAIL iommu "IOMMU policy audit failed"
+fi
+
 
 # ---------------------------------------------------------------- GATE 1 ----
 CFG=""
