@@ -131,8 +131,12 @@ def detect_profile():
     try:
         results = [subprocess.run(['/usr/bin/systemd-detect-virt', flag], capture_output=True,
                                   text=True, timeout=5) for flag in ('--vm', '--container')]
-        if any(r.returncode == 0 and r.stdout.strip() not in ('', 'none') for r in results):
-            return 'guest-or-container'
+        if results[1].returncode == 0 and results[1].stdout.strip() not in ('', 'none'):
+            return 'container'
+        if (results[0].returncode == 0 and results[0].stdout.strip() not in ('', 'none')
+                and results[1].returncode == 1 and results[1].stdout.strip() == 'none'
+                and not any(r.stderr.strip() for r in results)):
+            return 'guest'
         if all(r.returncode == 1 and r.stdout.strip() == 'none' and not r.stderr.strip() for r in results):
             return 'native-candidate'
     except (OSError, subprocess.SubprocessError):
@@ -148,7 +152,7 @@ def audit_runtime(root, release, profile):
     cfg = root / 'boot' / ('config-' + release)
     mode = check_config(cfg.read_text(), target=False) if cfg.is_file() else 'UNKNOWN'
     explicit = 'nopt' in opts.get('iommu', []) or opts.get('iommu.passthrough') == ['0']
-    if profile != 'guest-or-container' and mode == 'CONFIG_IOMMU_DEFAULT_PASSTHROUGH':
+    if profile != 'guest' and mode == 'CONFIG_IOMMU_DEFAULT_PASSTHROUGH':
         require(explicit, 'running native/unknown kernel defaults to identity DMA')
     print(f'IOMMU_PROFILE={profile} MACPRO7_1={int(macpro)} CONFIG_DEFAULT={mode}')
     apple_nvme = 0
@@ -167,7 +171,7 @@ def audit_runtime(root, release, profile):
         if apple:
             apple_nvme += 1
             require(group_type in ('DMA', 'DMA-FQ'), 'Apple NVMe lacks translated DMA group evidence')
-    if apple_nvme or (macpro and profile != 'guest-or-container'):
+    if apple_nvme or (macpro and profile != 'guest'):
         require(explicit or mode in ('CONFIG_IOMMU_DEFAULT_DMA_STRICT', 'CONFIG_IOMMU_DEFAULT_DMA_LAZY'),
                 'Mac Pro/T2 requires translated default-domain evidence; qualify iommu=nopt separately')
         if not apple_nvme:
@@ -217,10 +221,16 @@ def main():
         elif args.check_image:
             print('IOMMU_TARGET_DEFAULT=' + check_image(args.check_image))
         else:
+            profile = detect_profile()
             if args.check_install:
+                require(profile in ('native-candidate', 'guest'),
+                        'container or uncertain virtualization: installation unqualified')
                 audit_boot_sources(Path('/'))
                 check_baseline(Path('/proc/cmdline').read_text())
-            audit_runtime(Path('/'), platform.release(), detect_profile())
+                live = Path('/sys/module/amdgpu/parameters/v620_min_powercap_120w')
+                require(not live.exists() or live.read_text().strip() == '0',
+                        'experimental V620 option active; restore baseline before installation')
+            audit_runtime(Path('/'), platform.release(), profile)
     except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as exc:
         parser.exit(1, f'IOMMU_POLICY=FAIL: {exc}\n')
 
