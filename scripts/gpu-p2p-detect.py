@@ -1,175 +1,309 @@
 #!/usr/bin/env python3
-"""MacPro2019LocalAI/FaisalBiyari: conservative GPU-only ACS discovery.
-
-Data only: emits a TSV of bridge BDF/vendor/device and a human-readable report.
-A matching PCI class 0x03 device is a GPU, regardless of GPU vendor or model.
-A bridge is eligible only in a subtree containing >=2 same-vendor GPUs,
-without unrelated endpoint functions, active VFs or VFIO ownership.
-Unrelated Thunderbolt, NIC and storage branches are deliberately excluded.
-
-ACS steering enables *possible* P2P; it does not prove peer accessibility,
-correct transfers, or cache coherency. PCI bus numbering may change on boot:
-post-boot verification must recheck every BDF and its vendor/device identity.
-"""
-from __future__ import annotations
+"""Read-only native GPU ACS planning. Never write PCI, GRUB or driver state."""
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
+from functools import lru_cache
+import hashlib
+import json
+import os
 from pathlib import Path
+import platform
 import re
 import subprocess
 import sys
 
-BDF = re.compile(r'^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]$')
+BDF = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]$")
+REDIR = ("ReqRedir", "CmpltRedir", "EgressCtrl")
+LEGACY = Path("/etc/default/grub.d/gfx1030-xgmi-p2p.cfg")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def read(path):
+    return path.read_text().strip()
+
+
+def hexfield(path, maximum=0xffff):
+    n = int(read(path), 16)
+    require(0 <= n <= maximum, f"invalid PCI field: {path}")
+    return n
+
 
 @dataclass(frozen=True)
 class Device:
     bdf: str
-    path: Path
-    vendor: str
-    device: str
+    ancestry: tuple
+    vendor: int
+    device: int
+    subvendor: int
+    subdevice: int
     cls: int
     driver: str
+    override: str
+    vf: bool
     vfs: int
+    group: tuple
 
     @property
-    def is_gpu(self):
-        return self.cls >> 16 == 0x03
-
-    @property
-    def is_bridge(self):
+    def bridge(self):
         return self.cls >> 8 == 0x0604
 
     @property
-    def audio(self):
-        return self.cls >> 8 == 0x0403
+    def gpu(self):
+        return self.cls >> 16 == 3
+
+    @property
+    def qualified_gpu(self):
+        return self.gpu and self.vendor == 0x1002 and (
+            (self.device == 0x73a1 and self.subvendor == 0x1002 and self.subdevice == 0x0e34)
+            or (self.device in (0x73ab, 0x73a2) and self.subvendor == 0x106b)
+        )
+
+    @property
+    def selector(self):
+        # Match the physical function path rather than a reusable leaf BDF.
+        return "/".join((self.ancestry[0], *(a.rsplit(":", 1)[1] for a in self.ancestry[1:])))
 
 
-def read_hex(path):
-    return int(path.read_text().strip(), 16)
-
-
-def inventory(sys_root):
-    items = []
-    for entry in sorted(sys_root.iterdir()):
-        if not BDF.fullmatch(entry.name):
+def inventory(root):
+    devices = {}
+    for p in sorted(root.iterdir()):
+        if not BDF.fullmatch(p.name):
             continue
-        real = entry.resolve(strict=True)
-        driver_link = entry / 'driver'
-        driver = driver_link.resolve().name if driver_link.is_symlink() else 'none'
-        vf_path = entry / 'sriov_numvfs'
-        vfs = int(vf_path.read_text().strip()) if vf_path.exists() else 0
-        items.append(Device(entry.name.lower(), real,
-                            f'{read_hex(entry / "vendor"):04x}',
-                            f'{read_hex(entry / "device"):04x}',
-                            read_hex(entry / 'class'), driver, vfs))
-    if not items:
-        raise ValueError('No readable PCI sysfs devices')
-    return items
+        real = p.resolve(strict=True)
+        ancestry = tuple(a for a in real.parts if BDF.fullmatch(a))
+        require(ancestry and ancestry[-1] == p.name and len(set(ancestry)) == len(ancestry),
+                f"invalid physical path for {p.name}")
+        driver = (p / "driver").resolve(strict=True).name if (p / "driver").is_symlink() else ""
+        override = read(p / "driver_override")
+        if override == "(null)":
+            override = ""
+        vf = (p / "physfn").is_symlink()
+        vfs_file = p / "sriov_numvfs"
+        vfs = int(read(vfs_file)) if vfs_file.exists() else 0
+        require(vfs >= 0, f"invalid VF count: {p.name}")
+        group = ()
+        if (p / "iommu_group").is_symlink():
+            group_dir = (p / "iommu_group").resolve(strict=True) / "devices"
+            members = sorted(group_dir.iterdir())
+            require(all(BDF.fullmatch(m.name) and m.resolve(strict=True) == (root / m.name).resolve(strict=True)
+                        for m in members), f"inconsistent IOMMU group at {p.name}")
+            group = tuple(m.name for m in members)
+            require(p.name in group, f"missing self in IOMMU group: {p.name}")
+        devices[p.name] = Device(p.name, ancestry, hexfield(p / "vendor"), hexfield(p / "device"),
+                                 hexfield(p / "subsystem_vendor"), hexfield(p / "subsystem_device"),
+                                 hexfield(p / "class", 0xffffff), driver, override, vf, vfs, group)
+    require(devices, "no PCI devices detected")
+    for d in devices.values():
+        require(all(a in devices and devices[a].bridge for a in d.ancestry[:-1]),
+                f"incomplete bridge ancestry: {d.bdf}")
+        require(all(a in devices and devices[a].group == d.group for a in d.group),
+                f"inconsistent IOMMU membership: {d.bdf}")
+    return devices
 
 
-def under(dev, bridge):
-    return bridge.path == dev.path or bridge.path in dev.path.parents
+def native_check():
+    require(os.geteuid() == 0, "root required for complete read-only PCI evidence")
+    require(platform.machine() == "x86_64", "only native x86_64 qualified")
+    for option in ("--vm", "--container"):
+        result = subprocess.run(["/usr/bin/systemd-detect-virt", option],
+                                capture_output=True, text=True, timeout=5)
+        require(result.returncode == 1 and result.stdout.strip() == "none",
+                f"virtualization detected or uncertain: {option}")
+    require(not Path("/sys/hypervisor/type").exists(), "hypervisor interface present")
+    flags = re.findall(r"^flags\s*:\s*(.+)$", read(Path("/proc/cpuinfo")), re.M)
+    require(flags and all("hypervisor" not in f.split() for f in flags), "hypervisor flag or missing CPU flags")
 
 
-def clean_gpu_subtree(bridge, devices, gpus):
-    children = [d for d in devices if under(d, bridge)]
-    group = [g for g in gpus if under(g, bridge)]
-    if len(group) < 2:
-        return False, group, 'less than two GPUs'
-    vendors = {g.vendor for g in group}
-    if len(vendors) != 1:
-        return False, group, 'mixed GPU vendors'
+def check_cmdline(cmdline, expected=None):
+    """No other local ACS, obvious IOMMU bypass or VFIO boot parameters."""
+    found = []
+    for token in cmdline.split():
+        if token.startswith("pci="):
+            for option in token[4:].split(","):
+                if option.startswith("disable_acs_redir="):
+                    found.append("pci=" + option)
+                elif option.startswith(("config_acs=", "acs_override=")):
+                    raise ValueError("conflicting ACS configuration")
+        require(not token.startswith(("pcie_acs_override", "vfio-pci.ids=", "vfio_pci.ids=",
+                                      "rd.driver.pre=vfio", "iommu.passthrough=1",
+                                      "intel_iommu=off", "amd_iommu=off")),
+                f"conflicting ownership/isolation option: {token}")
+        if token.startswith("iommu="):
+            require(not set(token[6:].split(",")) & {"off", "soft", "pt"},
+                    f"unqualified IOMMU policy: {token}")
+    require(found == ([expected] if expected else []), "unexpected or duplicate ACS override")
+
+
+@lru_cache(maxsize=None)
+def read_config(bdf):
+    result = subprocess.run(["/usr/bin/lspci", "-Dnnvv", "-s", bdf],
+                            capture_output=True, text=True, timeout=15, env={"LC_ALL": "C"})
+    require(result.returncode == 0 and result.stdout.startswith(bdf + " ")
+            and not result.stderr and "<access denied>" not in result.stdout.lower()
+            and "<unreadable>" not in result.stdout.lower(), f"unreadable PCI config: {bdf}")
+    return result.stdout
+
+
+def config_state(d, config):
+    s = config(d.bdf)
+    types = re.findall(r"^\s*Capabilities:.*\bExpress \(v\d+\) ([^\n]+)$", s, re.M)
+    allowed = ("Root Port", "Upstream Port", "Downstream Port") if d.bridge else ("Endpoint",)
+    require(len(types) == 1 and types[0].startswith(allowed),
+            f"unsupported or unreadable PCIe type: {d.bdf}")
+    require(not re.search(r"\b(?:HotPlug|Surprise)\+", s), f"hotplug/surprise-capable device: {d.bdf}")
+    cap = re.findall(r"^\s*ACSCap:\s*(.+)$", s, re.M)
+    ctl = re.findall(r"^\s*ACSCtl:\s*(.+)$", s, re.M)
+    if not cap and not ctl:
+        require("Access Control Services" not in s, f"unreadable ACS fields: {d.bdf}")
+        return ()
+    require(len(cap) == len(ctl) == 1, f"missing or ambiguous ACS fields: {d.bdf}")
+    enabled = []
+    for name in REDIR:
+        a = re.findall(r"\b" + name + r"([+-])", cap[0])
+        b = re.findall(r"\b" + name + r"([+-])", ctl[0])
+        require(len(a) == len(b) == 1 and not (a == ["-"] and b == ["+"]),
+                f"inconsistent ACS {name}: {d.bdf}")
+        if b == ["+"]:
+            enabled.append(name)
+    return tuple(enabled)
+
+
+def check_host_ownership(devices):
+    for d in devices.values():
+        require(not d.vf and not d.vfs and not d.driver.startswith(("vfio", "pci-stub", "xen-pciback")),
+                f"host has VF/SR-IOV or passthrough ownership: {d.bdf}")
+        require(not d.override.startswith(("vfio", "pci-stub", "xen-pciback")),
+                f"host has passthrough driver override: {d.bdf}")
+
+
+def evaluate(root, devices, config):
+    require(root in devices and devices[root].bridge, f"not a PCI bridge: {root}")
+    children = [d for d in devices.values() if root in d.ancestry]
+    gpus = [d for d in children if d.gpu]
+    require(len(gpus) >= 2, f"fewer than two GPUs under {root}")
+    allowed_group = {d.bdf for d in children} | set(devices[root].ancestry[:-1])
+    bridges, targets = [], []
     for d in children:
-        if d.vfs > 0 or d.driver == 'vfio-pci':
-            return False, group, 'active SR-IOV/VFIO device'
-        if d.is_bridge or d.is_gpu:
-            continue
-        # Ordinary HDMI/DP audio function belonging to the same GPU slot.
-        same_slot = any(g.bdf.rsplit('.', 1)[0] == d.bdf.rsplit('.', 1)[0]
-                        and g.vendor == d.vendor for g in group)
-        if d.audio and same_slot:
-            continue
-        return False, group, 'unrelated endpoint ' + d.bdf
-    return True, group, ''
+        require(not d.override, f"driver override set: {d.bdf}")
+        require(set(d.group) <= allowed_group, f"IOMMU group escapes selected subtree: {d.bdf}")
+        if d.bridge:
+            require(d.driver in ("", "pcieport"), f"non-native bridge driver: {d.bdf}")
+            require(any(d.bdf in g.ancestry for g in gpus), f"unused bridge branch: {d.bdf}")
+        else:
+            require(d.group, f"endpoint has no IOMMU group: {d.bdf}")
+            audio = (d.cls >> 8 == 0x0403 and d.vendor == 0x1002 and d.device == 0xab28
+                     and d.driver == "snd_hda_intel"
+                     and any(g.bdf[:-1] == d.bdf[:-1] and g.ancestry[:-1] == d.ancestry[:-1]
+                             for g in gpus))
+            require((d.qualified_gpu and d.driver == "amdgpu") or audio,
+                    f"unsupported endpoint or ownership: {d.bdf}")
+        active = config_state(d, config)
+        if d.bridge:
+            bridges.append(d.selector)
+            if active:
+                targets.append(d.selector)
+        else:
+            require(not active, f"endpoint ACS redirection unsupported: {d.bdf}")
+    return sorted(bridges), sorted(targets)
 
 
-def acs_capability(bdf, lspci):
-    p = subprocess.run([lspci, '-vv', '-s', bdf], capture_output=True,
-                       text=True, timeout=15)
-    if p.returncode:
-        raise RuntimeError(f'lspci failed for {bdf}: {p.stderr.strip()}')
-    cap = bool(re.search(r'^\s*ACSCap:', p.stdout, re.M))
-    ctl = re.search(r'^\s*ACSCtl:\s*(.+)$', p.stdout, re.M)
-    if cap and not ctl:
-        raise RuntimeError(f'ACS capability/control inconsistent at {bdf}')
-    return cap, (ctl.group(1) if ctl else '')
+def fingerprint(devices):
+    rows = []
+    for d in sorted(devices.values(), key=lambda d: d.bdf):
+        row = asdict(d)
+        row.pop("group")  # ACS can legitimately merge groups; verify closure anew.
+        rows.append(row)
+    return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+
+
+def collect(roots, devices, config):
+    check_host_ownership(devices)
+    require(roots and len(roots) == len(set(roots)), "explicit unique roots required")
+    require(all(BDF.fullmatch(r) and r in devices for r in roots), "invalid root BDF")
+    for a in roots:
+        require(not any(b != a and b in devices[a].ancestry for b in roots),
+                "overlapping selected subtrees")
+    bridges, targets = set(), set()
+    for root in sorted(roots):
+        b, t = evaluate(root, devices, config)
+        bridges.update(b)
+        targets.update(t)
+    return sorted(bridges), sorted(targets)
+
+
+def make_plan(roots, devices, config):
+    bridges, targets = collect(roots, devices, config)
+    require(targets, "no active bridge redirection to disable")
+    option = "pci=disable_acs_redir=" + ";".join(targets)
+    require(len(option) < 2048, "ACS option exceeds x86 command-line budget")
+    return {"schema": 1, "roots": sorted(roots), "fingerprint": fingerprint(devices),
+            "bridges": bridges, "targets": targets, "trial_option": option}
+
+
+def verify_plan(plan, devices, config, cmdline):
+    require(isinstance(plan, dict) and set(plan) == {"schema", "roots", "fingerprint", "bridges",
+                                                    "targets", "trial_option"} and plan["schema"] == 1,
+            "invalid plan schema")
+    require(all(isinstance(plan[k], list) and all(isinstance(v, str) for v in plan[k])
+                for k in ("roots", "bridges", "targets")), "invalid plan lists")
+    require(plan["fingerprint"] == fingerprint(devices), "PCI topology/identity/ownership changed")
+    bridges, active = collect(plan["roots"], devices, config)
+    require(bridges == plan["bridges"] and plan["targets"] and
+            plan["targets"] == sorted(set(plan["targets"])) and set(plan["targets"]) <= set(bridges),
+            "invalid or changed target bridge set")
+    expected = "pci=disable_acs_redir=" + ";".join(plan["targets"])
+    require(plan["trial_option"] == expected, "plan option does not match targets")
+    check_cmdline(cmdline, expected)
+    require(not active, "ACS redirect still active on selected bridges")
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('sys_root', type=Path)
-    ap.add_argument('targets', type=Path)
-    ap.add_argument('report', type=Path)
-    ap.add_argument('--lspci', default='/usr/bin/lspci')
+    ap = argparse.ArgumentParser(description=__doc__)
+    modes = ap.add_mutually_exclusive_group()
+    modes.add_argument("--report", action="store_true")
+    modes.add_argument("--plan", action="store_true")
+    modes.add_argument("--verify-plan", type=Path)
+    ap.add_argument("--root", action="append", default=[])
+    ap.add_argument("--accept-acs-risk", action="store_true")
     args = ap.parse_args()
-    devices = inventory(args.sys_root)
-    gpus = [d for d in devices if d.is_gpu]
-    bridges = [d for d in devices if d.is_bridge]
-    if not gpus:
-        raise ValueError('No PCI display/3D GPUs detected')
-    lines = ['MacPro2019LocalAI / FaisalBiyari - dynamic ACS topology',
-             'GPU inventory (vendor IDs, no model assumptions):']
-    for gpu in gpus:
-        lines.append(f'  GPU {gpu.bdf} {gpu.vendor}:{gpu.device} driver={gpu.driver}')
-    candidates = {}
-    rejected = []
-    for bridge in bridges:
-        suitable, group, reason = clean_gpu_subtree(bridge, devices, gpus)
-        if suitable:
-            candidates[bridge.bdf] = (bridge, group)
-        elif len(group) >= 2:
-            rejected.append(f'{bridge.bdf} ({len(group)} GPUs): {reason}')
-    # Keep maximal *GPU-only* subtrees. Ancestors containing Thunderbolt, NIC,
-    # unrelated functions, or a different GPU vendor are never eligible.
-    maximal = []
-    for bridge, group in candidates.values():
-        if not any(other.path in bridge.path.parents
-                   for other, _ in candidates.values()):
-            maximal.append((bridge, group))
-    targets = {}
-    for root, group in sorted(maximal, key=lambda x: x[0].bdf):
-        group_names = ','.join(sorted(g.bdf for g in group))
-        lines.append(f'GPU-ONLY-GROUP {root.bdf}: {len(group)} GPUs [{group_names}]')
-        for child in bridges:
-            if not under(child, root):
-                continue
-            if not any(under(g, child) for g in group):
-                continue
-            cap, ctl = acs_capability(child.bdf, args.lspci)
-            if not cap:
-                continue
-            if child.bdf in targets and targets[child.bdf] != child:
-                raise RuntimeError('Conflicting bridge identity ' + child.bdf)
-            targets[child.bdf] = child
-            lines.append(f'  ACS-BRIDGE {child.bdf} {child.vendor}:{child.device} {ctl}')
-    for item in sorted(set(rejected)):
-        lines.append('EXCLUDED-SHARED-BRANCH ' + item)
-    with args.targets.open('w') as out:
-        for child in sorted(targets.values(), key=lambda d: d.bdf):
-            out.write(f'{child.bdf}\t{child.vendor}\t{child.device}\n')
-    lines.append('ACS_MODE=' + ('SELECTED' if targets else 'NONE'))
-    lines.append(f'ACS_TARGET_COUNT={len(targets)}')
-    lines.append('P2P_CORRECTNESS=NOT_TESTED')
-    lines.append('SECURITY=ACS REDIRECTION LOWERS PCIe ISOLATION ON SELECTED BRIDGES')
-    args.report.write_text('\n'.join(lines) + '\n')
-    print(f'GPU_COUNT={len(gpus)}')
-    print(f'GPU_ONLY_GROUPS={len(maximal)}')
-    print(f'ACS_TARGET_COUNT={len(targets)}')
-    print('ACS_MODE=' + ('SELECTED' if targets else 'NONE'))
+    require(args.plan or not (args.root or args.accept_acs_risk), "plan options require --plan")
+    native_check()
+    require(not os.path.lexists(LEGACY), "legacy managed ACS drop-in exists; retire it before trials")
+    cmdline = read(Path("/proc/cmdline"))
+    devices = inventory(Path("/sys/bus/pci/devices"))
+    check_host_ownership(devices)
+    if args.verify_plan:
+        verify_plan(json.loads(read(args.verify_plan)), devices, read_config, cmdline)
+        print("ACS_PLAN=VERIFIED (not proof of isolation or P2P correctness)")
+    elif args.plan:
+        require(args.accept_acs_risk, "explicit --accept-acs-risk required")
+        check_cmdline(cmdline)
+        plan = make_plan(args.root, devices, read_config)
+        require(len(cmdline.encode()) + 1 + len(plan["trial_option"]) < 2048, "boot command line too long")
+        print(json.dumps(plan, indent=2, sort_keys=True))
+    else:
+        check_cmdline(cmdline)
+        all_targets = set()
+        for d in devices.values():
+            if d.bridge and sum(g.gpu and d.bdf in g.ancestry for g in devices.values()) >= 2:
+                try:
+                    _, targets = evaluate(d.bdf, devices, read_config)
+                    print(f"ACS-CANDIDATE {d.bdf} targets={';'.join(targets)}")
+                    all_targets.update(targets)
+                except ValueError as exc:
+                    print(f"ACS-EXCLUDED {d.bdf}: {exc}")
+        print(f"ACS_TARGET_COUNT={len(all_targets)}")
+        print("ACS_MODE=REPORT_ONLY")
+    print("P2P_CORRECTNESS=NOT_TESTED", file=sys.stderr)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
-        print('ACS_DISCOVERY=FAIL: ' + str(exc), file=sys.stderr)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f"ACS_DISCOVERY=FAIL: {exc}", file=sys.stderr)
         sys.exit(1)
