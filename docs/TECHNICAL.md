@@ -84,10 +84,11 @@ Full compilation and hardware qualification are required. See
 - Custom ABI numbering: `4000 + stock ABI number` (e.g. stock `-44` becomes
   `-4044`), keeping package names distinct from archive packages while
   preserving apt metadata conventions.
-- The generated `linux-modules` package depends on archive packages built only
-  for the stock ABI (`linux-main-modules-zfs-<abi>`,
-  `linux-main-modules-v4l2loopback-<abi>`). These cannot exist for a custom
-  ABI; the published modules package strips both, leaving `wireless-regdb`.
+- Historical release packages were repacked to omit archive-only companion
+  dependencies. The development builder requests `do_linux_main_modules_depends=false`
+  at control generation and build time; sealing refuses unresolved companion
+  dependencies rather than rewriting the resulting packages. The exact pinned
+  packaging must still be build-qualified.
 - Builds are performed with `KBUILD_BUILD_USER=builder` and
   `KBUILD_BUILD_HOST=localhost` so no build-machine identity is embedded in
   the kernel banner.
@@ -247,8 +248,8 @@ Known active and persistent ACS overrides are handled by the ACS audit.
 These are conservative scans, not shell interpretation or isolation
 attestation; custom boot scripts and initramfs contents require review.
 
-Both the builder and installer inspect the image package's exact regular
-boot/config member without installing or extracting it. They require
+Both the builder and installer validate the modules package's exact regular
+boot/config member as part of the sealed bundle, without extracting it. They require
 built-in IOMMU support, Intel/AMD IOMMU drivers and interrupt remapping,
 one translated default-domain mode, and no forced or nonempty built-in
 boot arguments. A compiled translated lazy default is accepted; an
@@ -269,3 +270,29 @@ verifiers report policy findings without claiming physical isolation.
 The installer and boot-entry promotion workflow still require separate
 review. See [IOMMU-QUALIFICATION.md](IOMMU-QUALIFICATION.md) for exact
 baseline checks, limitations and physical qualification gates.
+
+## 8. Installer and package integrity (Correction 8)
+
+The development bundle specifies five exact package names and architectures,
+one ABI, and one version derived from the pinned source upload. The
+validator checks control metadata and required payload members, including
+the target modules configuration. Exactly one checksum manifest must
+cover the five packages. The installer requires an independently approved
+manifest digest and copies only regular files into private staging before
+validation. Subsequent installation uses those staged bytes.
+
+The builder rejects stale output, collects exactly one candidate per
+package, validates payloads and seals the final bundle. It requests the
+Ubuntu companion-dependency build switch instead of rewriting finished
+archives. The installer refuses detected dependencies on omitted ZFS and
+video companions, an existing target ABI, incomplete dpkg state,
+unreadable or enabled UEFI Secure Boot, a pending boot trial and an APT
+simulation with unexpected package actions. It verifies installed
+metadata, expected boot files, AMDGPU module availability and holds.
+
+Digest validation is not publisher authentication. Trusted code and
+package origin, actual archive contents and full pinned build qualification
+remain essential. The simulation is not transactional and normal kernel
+hooks can update initramfs and GRUB. The installer does not promise
+rollback, and explicit trial/default modes are disabled pending
+Correction 9. See [PACKAGE-QUALIFICATION.md](PACKAGE-QUALIFICATION.md).
