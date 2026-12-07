@@ -1,5 +1,13 @@
 # debs
 
-Binaries are not tracked in git. The release `.deb` set, `SHA256SUMS` and
-`MANIFEST.txt` are published as GitHub Release assets; see the Installation
-section of the top-level README.
+Binaries are not tracked in Git. Historical release assets are unchanged
+and are not eligible for the development installer on main.
+
+A development build produces exactly five ABI-consistent .deb packages,
+SHA256SUMS and MANIFEST.txt in its fresh output directory. The installer
+requires a separately approved SHA-256 of the checksum manifest and
+verifies the staged package contents, metadata and payloads before
+installation. A manifest digest is not a publisher signature.
+
+See [package qualification](../docs/PACKAGE-QUALIFICATION.md) for the
+exact supported bundle, verification command and outstanding release gates.
