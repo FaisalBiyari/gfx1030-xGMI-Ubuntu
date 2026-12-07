@@ -8,7 +8,8 @@
 | GPU (development hive candidates) | Apple MPX W6800X / W6800X Duo (1002:73ab) and W6900X (1002:73a2), subsystem vendor 106b, active fabric; see [qualification plan](XGMI-QUALIFICATION.md) |
 | GPU (PCI fixes) | any PCI device; largest effect on large-BAR GPUs behind PCIe switches |
 | Secure Boot | must be disabled (kernel is unsigned) |
-| Validated platforms | Mac Pro 2019 (bare metal), Ubuntu 26.04 guests under Proxmox VFIO |
+| Historically tested platforms | Mac Pro 2019 (bare metal), Ubuntu 26.04 guests under Proxmox VFIO; development changes not yet hardware-qualified |
+| Development VM P2PDMA exception | Detected x86 KVM, explicit reference V620 or Apple MPX pairs; host qualification required |
 
 ## XGMI vs. PCIe-only hardware
 
@@ -28,7 +29,18 @@ replacement is a separate release-readiness correction.
 - Pass all dies of one hive to the same VM.
 - The hypervisor host kernel must not be affected by the bridge-window
   defect (see `docs/TECHNICAL.md` section 4).
-- In guests, use `install-debs.sh --default` (no interactive ACS step).
+- Use a controlled development trial boot with a recovery console, not
+  permanent promotion. Skip existing installer ACS configuration with
+  `--no-p2p`; this does not undo earlier settings. The installer and boot
+  workflow still require their own safety review.
+- The custom guest exception is off by default. `p2pdma_vm_pair` authorizes
+  an explicit pair of boot-enumerated GPU devices, not an entire virtual
+  bridge. Host ownership, physical routing and DMA mappings must be
+  qualified before enabling it.
+- Follow [VM P2PDMA qualification](VM-P2PDMA-QUALIFICATION.md) for exact
+  syntax and positive/negative tests. Existing generic verifier verdicts
+  and ROCm accessibility flags are diagnostic, not proof of DMA integrity
+  or host isolation.
 
 ## Health checks
 
@@ -64,9 +76,10 @@ P2P is decided independently of this kernel's patches by four layers;
   enabled; the verifier confirms rather than assumes.
 - Path topology — GPUs behind a shared switch take the direct path; GPUs on
   separate root ports depend on host-bridge behavior.
-- BAR and ACS — full-VRAM aperture required (this kernel's ReBAR work);
-  ACS redirection is relieved on GPU-only bridges by the installer
-  (`configure-gpu-p2p.sh`).
+- BAR and ACS — full-VRAM aperture is required where the peer path needs it.
+  The historical installer has automatic ACS configuration; skip that step
+  in guests (`--no-p2p`). Host isolation must not be weakened simply to
+  obtain a positive P2P result.
 - Runtime — `amdgpu.pcie_p2p=Y`, `use_xgmi_p2p=1`, and the ROCm accessibility
   matrix (`rocm-smi --showtopoaccess`) must show every pair True.
 
