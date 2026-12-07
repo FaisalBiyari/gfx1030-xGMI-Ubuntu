@@ -1,9 +1,18 @@
+Subject: [PATCH] PCI/P2PDMA: keep the legacy force option native-host only
+
+Correction 3 compatibility change: a detected VM must not use the
+legacy bare-metal override to bypass the new guest-pair policy. The
+bare-metal option itself is subject to a separate hardening correction.
+Apply after p2pdma-vm-guest.patch.
+
 --- a/drivers/pci/p2pdma.c
 +++ b/drivers/pci/p2pdma.c
-@@ -691,6 +691,14 @@
+@@ -910,8 +910,16 @@
   * ports per above. If the device is not in the whitelist, return
   * PCI_P2PDMA_MAP_NOT_SUPPORTED.
   */
+-static enum pci_p2pdma_map_type
+-calc_map_type_and_dist(struct pci_dev *provider, struct pci_dev *client,
 +static bool p2pdma_force_host_bridge;
 +static int __init p2pdma_force_setup(char *s)
 +{
@@ -12,16 +21,20 @@
 +}
 +early_param("p2pdma_force_host_bridge", p2pdma_force_setup);
 +
- static enum pci_p2pdma_map_type
- calc_map_type_and_dist(struct pci_dev *provider, struct pci_dev *client,
++static enum pci_p2pdma_map_type
++calc_map_type_and_dist(struct pci_dev *provider, struct pci_dev *client,
  		int *dist, bool verbose)
-@@ -786,7 +794,8 @@
- 		goto done;
- #endif
- 	if (!cpu_supports_p2pdma() &&
+ {
+ 	enum pci_p2pdma_map_type map_type = PCI_P2PDMA_MAP_THRU_HOST_BRIDGE;
+@@ -988,8 +996,9 @@
+ 	acs_redirects = true;
+ 
+ map_through_host_bridge:
+-	if (!cpu_supports_p2pdma() &&
 -	    !host_bridge_whitelist(provider, client, acs_redirects)) {
++	if (!cpu_supports_p2pdma() &&
 +	    !host_bridge_whitelist(provider, client, acs_redirects) &&
-+	    !p2pdma_force_host_bridge) {
- 		if (verbose)
- 			pci_warn(client, "cannot be used for peer-to-peer DMA as the client and provider (%s) do not share an upstream bridge or whitelisted host bridge\n",
- 				 pci_name(provider));
++	    !(p2pdma_force_host_bridge && p2pdma_native_host())) {
+ 		/* Do not cache a local exception using a reusable PCI BDF. */
+ 		if (p2pdma_vm_pair_allowed(provider, client))
+ 			return map_type;

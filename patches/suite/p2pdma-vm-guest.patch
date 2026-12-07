@@ -1,63 +1,297 @@
-From: Ziyad Biyari <ziyad@home.lab>
-Subject: [PATCH] pci/p2pdma: allow THRU_HOST_BRIDGE mapping for hypervisor guests
+Subject: [PATCH] PCI/P2PDMA: restrict the VM exception to explicit boot-bound GPU pairs
 
-When running as a guest, the physical root complex is not visible to the
-guest kernel: cpu_supports_p2pdma() looks for AMD family silicon that is
-absent (Intel hosts / emulated CPUs) and host_bridge_whitelist() can only
-see the emulated host bridge (e.g. Q35 8086:29c0), so every through-
-host-bridge path is declared NOT_SUPPORTED regardless of actual capability.
-
-This prevents legitimate device passthrough P2P: with VFIO/iommufd BAR
-dma-buf support, the HOST has already decided and enabled what the passed
-through endpoints may reach; the guest whitelist gate then spuriously
-blocks drivers (e.g. amdgpu PCIe P2P between passed-through GPUs under a
-single virtual host bridge).
-
-Relax the gate only when all of the following hold:
-  - running under a hypervisor (CPUID hypervisor bit), and
-  - provider and client hang off the same virtual host bridge.
-
-Hardware hosts are unaffected. The guest cannot use this to reach anything
-its host did not already map for it.
-
-Signed-off-by: Ziyad Biyari <ziyad@home.lab>
----
- drivers/pci/p2pdma.c | 17 +++++++++++++++++
- 1 file changed, 17 insertions(+)
+Local development patch. The original automatic shared-virtual-bridge
+exception did not establish physical routing or host ownership. The new
+opt-in accepts exact guest BDF and PCI identity pairs on detected KVM,
+binds referenced PCI devices after enumeration, and rejects the entire
+local policy on malformed or unresolved entries. It leaves upstream
+routing decisions unchanged and never caches a local grant by BDF.
+Host-side qualification remains mandatory; guest-visible PCI identities
+are not proof of passthrough or isolation.
 
 --- a/drivers/pci/p2pdma.c
 +++ b/drivers/pci/p2pdma.c
-@@ -19,6 +19,10 @@
+@@ -19,7 +19,15 @@
+ #include <linux/percpu-refcount.h>
+ #include <linux/random.h>
  #include <linux/seq_buf.h>
- #include <linux/xarray.h>
- 
+-#include <linux/xarray.h>
++#include <linux/xarray.h>
++
++#include <linux/hex.h>
++#include <linux/init.h>
++#include <linux/string.h>
 +#ifdef CONFIG_X86
 +#include <asm/cpufeature.h>
++#include <asm/hypervisor.h>
 +#endif
-+
+ 
  struct pci_p2pdma {
  	struct gen_pool *pool;
- 	bool p2pmem_published;
-@@ -765,6 +769,22 @@
+@@ -636,7 +644,232 @@
+ 	return false;
+ }
+ 
+-static unsigned long map_types_idx(struct pci_dev *client)
++/* Local VM exception: explicit, boot-bound GPU pairs, never a topology guess. */
++#define P2PDMA_VM_MAX_PAIRS 32
++#define P2PDMA_VM_ENDPOINT_LEN 32
++
++struct p2pdma_vm_endpoint {
++	u16 domain, vendor, device, subvendor, subdevice;
++	u8 bus, devfn;
++};
++
++struct p2pdma_vm_pair {
++	struct p2pdma_vm_endpoint a, b;
++};
++
++struct p2pdma_vm_bound_pair {
++	struct pci_dev *a, *b;
++};
++
++static struct p2pdma_vm_pair p2pdma_vm_requested[P2PDMA_VM_MAX_PAIRS] __initdata;
++static unsigned int p2pdma_vm_requested_count __initdata;
++static bool p2pdma_vm_invalid __initdata;
++static struct p2pdma_vm_bound_pair p2pdma_vm_bound[P2PDMA_VM_MAX_PAIRS] __ro_after_init;
++static unsigned int p2pdma_vm_bound_count __ro_after_init;
++
++static bool p2pdma_vm_is_kvm(void)
++{
++#ifdef CONFIG_X86
++	return boot_cpu_has(X86_FEATURE_HYPERVISOR) &&
++	       hypervisor_is_type(X86_HYPER_KVM);
++#else
++	return false;
++#endif
++}
++
++static bool p2pdma_native_host(void)
++{
++#ifdef CONFIG_X86
++	return !boot_cpu_has(X86_FEATURE_HYPERVISOR) &&
++	       hypervisor_is_type(X86_HYPER_NATIVE);
++#else
++	return false;
++#endif
++}
++
++static int __init p2pdma_vm_hex(const char *s, unsigned int len)
++{
++	unsigned int i, value = 0;
++	int digit;
++
++	for (i = 0; i < len; i++) {
++		digit = hex_to_bin(s[i]);
++		if (digit < 0)
++			return -EINVAL;
++		value = (value << 4) | digit;
++	}
++	return value;
++}
++
++/* Exactly dddd:bb:dd.f@vvvv:dddd:ssss:iiii, with no wildcards. */
++static bool __init p2pdma_vm_parse_endpoint(const char *s,
++					  struct p2pdma_vm_endpoint *ep)
++{
++	int domain, bus, slot, fn, vendor, device, subvendor, subdevice;
++
++	if (s[4] != ':' || s[7] != ':' || s[10] != '.' || s[12] != '@' ||
++	    s[17] != ':' || s[22] != ':' || s[27] != ':')
++		return false;
++	domain = p2pdma_vm_hex(s, 4);
++	bus = p2pdma_vm_hex(s + 5, 2);
++	slot = p2pdma_vm_hex(s + 8, 2);
++	fn = p2pdma_vm_hex(s + 11, 1);
++	vendor = p2pdma_vm_hex(s + 13, 4);
++	device = p2pdma_vm_hex(s + 18, 4);
++	subvendor = p2pdma_vm_hex(s + 23, 4);
++	subdevice = p2pdma_vm_hex(s + 28, 4);
++	if (domain < 0 || bus < 0 || slot < 0 || slot > 31 || fn < 0 || fn > 7 ||
++	    vendor < 0 || device < 0 || subvendor < 0 || subdevice < 0)
++		return false;
++	ep->domain = domain;
++	ep->bus = bus;
++	ep->devfn = PCI_DEVFN(slot, fn);
++	ep->vendor = vendor;
++	ep->device = device;
++	ep->subvendor = subvendor;
++	ep->subdevice = subdevice;
++	return true;
++}
++
++static bool __init p2pdma_vm_same_bdf(const struct p2pdma_vm_endpoint *a,
++					 const struct p2pdma_vm_endpoint *b)
++{
++	return a->domain == b->domain && a->bus == b->bus && a->devfn == b->devfn;
++}
++
++static int __init p2pdma_vm_pair_setup(char *s)
++{
++	struct p2pdma_vm_pair pair;
++	unsigned int i;
++
++	if (p2pdma_vm_invalid || !s ||
++	    strlen(s) != 2 * P2PDMA_VM_ENDPOINT_LEN + 1 ||
++	    s[P2PDMA_VM_ENDPOINT_LEN] != ',' ||
++	    p2pdma_vm_requested_count == P2PDMA_VM_MAX_PAIRS ||
++	    !p2pdma_vm_parse_endpoint(s, &pair.a) ||
++	    !p2pdma_vm_parse_endpoint(s + P2PDMA_VM_ENDPOINT_LEN + 1, &pair.b) ||
++	    p2pdma_vm_same_bdf(&pair.a, &pair.b))
++		goto invalid;
++
++	for (i = 0; i < p2pdma_vm_requested_count; i++) {
++		struct p2pdma_vm_pair *p = &p2pdma_vm_requested[i];
++
++		if ((p2pdma_vm_same_bdf(&pair.a, &p->a) &&
++		     p2pdma_vm_same_bdf(&pair.b, &p->b)) ||
++		    (p2pdma_vm_same_bdf(&pair.a, &p->b) &&
++		     p2pdma_vm_same_bdf(&pair.b, &p->a)))
++			goto invalid;
++	}
++	p2pdma_vm_requested[p2pdma_vm_requested_count++] = pair;
++	return 0;
++
++invalid:
++	p2pdma_vm_invalid = true;
++	return -EINVAL;
++}
++early_param("p2pdma_vm_pair", p2pdma_vm_pair_setup);
++
++static bool p2pdma_vm_gpu_ok(struct pci_dev *pdev)
++{
++	if (!pdev || pci_dev_is_disconnected(pdev) ||
++	    !device_is_registered(&pdev->dev) || pdev->untrusted ||
++	    pdev->is_virtfn || pci_num_vf(pdev) || !pci_is_pcie(pdev) ||
++	    pci_pcie_type(pdev) != PCI_EXP_TYPE_ENDPOINT ||
++	    (pdev->class >> 16) != PCI_BASE_CLASS_DISPLAY ||
++	    pdev->vendor != PCI_VENDOR_ID_ATI)
++		return false;
++
++	/* Initially limited to the reference V620 and Apple Navi21 MPX IDs. */
++	return (pdev->device == 0x73a1 && pdev->subsystem_vendor == 0x1002 &&
++		pdev->subsystem_device == 0x0e34) ||
++	       ((pdev->device == 0x73ab || pdev->device == 0x73a2) &&
++		pdev->subsystem_vendor == 0x106b);
++}
++
++static bool p2pdma_vm_topology_ok(struct pci_dev *a, struct pci_dev *b)
++{
++	struct pci_host_bridge *host;
++
++	if (a == b || !p2pdma_vm_gpu_ok(a) || !p2pdma_vm_gpu_ok(b))
++		return false;
++	host = pci_find_host_bridge(a->bus);
++	return host && host == pci_find_host_bridge(b->bus);
++}
++
++static struct pci_dev *__init p2pdma_vm_resolve(const struct p2pdma_vm_endpoint *ep)
++{
++	struct pci_dev *pdev = pci_get_domain_bus_and_slot(ep->domain, ep->bus,
++							 ep->devfn);
++
++	if (!pdev)
++		return NULL;
++	if (!p2pdma_vm_gpu_ok(pdev) || pdev->vendor != ep->vendor ||
++	    pdev->device != ep->device || pdev->subsystem_vendor != ep->subvendor ||
++	    pdev->subsystem_device != ep->subdevice) {
++		pci_dev_put(pdev);
++		return NULL;
++	}
++	return pdev;
++}
++
++/* Bind to device objects, not reusable BDFs. Keep references for this boot. */
++static int __init p2pdma_vm_bind_pairs(void)
++{
++	unsigned int i;
++
++	if (p2pdma_vm_invalid)
++		goto denied;
++	if (!p2pdma_vm_requested_count)
++		return 0;
++	if (!p2pdma_vm_is_kvm())
++		goto denied;
++
++	for (i = 0; i < p2pdma_vm_requested_count; i++) {
++		struct p2pdma_vm_pair *p = &p2pdma_vm_requested[i];
++		struct p2pdma_vm_bound_pair *bound = &p2pdma_vm_bound[i];
++
++		bound->a = p2pdma_vm_resolve(&p->a);
++		bound->b = p2pdma_vm_resolve(&p->b);
++		if (!p2pdma_vm_topology_ok(bound->a, bound->b))
++			goto denied;
++	}
++	smp_store_release(&p2pdma_vm_bound_count, p2pdma_vm_requested_count);
++	for (i = 0; i < p2pdma_vm_requested_count; i++)
++		pr_info("VM pair bound: %s <-> %s (operator-qualified, not proof of routing)\n",
++			pci_name(p2pdma_vm_bound[i].a), pci_name(p2pdma_vm_bound[i].b));
++	return 0;
++
++denied:
++	for (i = 0; i < p2pdma_vm_requested_count; i++) {
++		pci_dev_put(p2pdma_vm_bound[i].a);
++		pci_dev_put(p2pdma_vm_bound[i].b);
++		p2pdma_vm_bound[i].a = NULL;
++		p2pdma_vm_bound[i].b = NULL;
++	}
++	pr_warn("VM pair policy rejected; all local guest exceptions disabled\n");
++	return 0;
++}
++late_initcall(p2pdma_vm_bind_pairs);
++
++static bool p2pdma_vm_pair_bound(struct pci_dev *a, struct pci_dev *b)
++{
++	unsigned int i, count = smp_load_acquire(&p2pdma_vm_bound_count);
++
++	for (i = 0; i < count; i++) {
++		const struct p2pdma_vm_bound_pair *p = &p2pdma_vm_bound[i];
++
++		if ((a == p->a && b == p->b) || (a == p->b && b == p->a))
++			return true;
++	}
++	return false;
++}
++
++static bool p2pdma_vm_pair_allowed(struct pci_dev *a, struct pci_dev *b)
++{
++	return p2pdma_vm_pair_bound(a, b) && p2pdma_vm_topology_ok(a, b);
++}
++
++static unsigned long map_types_idx(struct pci_dev *client)
+ {
+ 	return (pci_domain_nr(client->bus) << 16) | pci_dev_id(client);
+ }
+@@ -755,8 +988,11 @@
  	acs_redirects = true;
  
  map_through_host_bridge:
-+#ifdef CONFIG_X86
-+	/*
-+	 * Under a hypervisor the physical root complex is invisible:
-+	 * neither the CPU check nor the hardware whitelist can describe
-+	 * what actually exists. If the hypervisor exposes both endpoints
-+	 * under one virtual host bridge, the routing and isolation
-+	 * decision has already been made by the host kernel that owns
-+	 * the IOMMU domain (e.g. VFIO/iommufd passthrough). Let the
-+	 * guest drivers judge P2P on the topology they were actually
-+	 * given.
-+	 */
-+	if (boot_cpu_has(X86_FEATURE_HYPERVISOR) &&
-+	    pci_find_host_bridge(provider->bus) ==
-+	    pci_find_host_bridge(client->bus))
-+		goto done;
-+#endif
- 	if (!cpu_supports_p2pdma() &&
- 	    !host_bridge_whitelist(provider, client, acs_redirects)) {
+-	if (!cpu_supports_p2pdma() &&
+-	    !host_bridge_whitelist(provider, client, acs_redirects)) {
++	if (!cpu_supports_p2pdma() &&
++	    !host_bridge_whitelist(provider, client, acs_redirects)) {
++		/* Do not cache a local exception using a reusable PCI BDF. */
++		if (p2pdma_vm_pair_allowed(provider, client))
++			return map_type;
  		if (verbose)
+ 			pci_warn(client, "cannot be used for peer-to-peer DMA as the client and provider (%s) do not share an upstream bridge or whitelisted host bridge\n",
+ 				 pci_name(provider));
+@@ -1094,10 +1330,14 @@
+ 	if (!dev_is_pci(dev))
+ 		return PCI_P2PDMA_MAP_NOT_SUPPORTED;
+ 
+-	client = to_pci_dev(dev);
+-
+-	rcu_read_lock();
+-	p2pdma = rcu_dereference(pdev->p2pdma);
++	client = to_pci_dev(dev);
++
++	/* Re-evaluate bound pairs rather than consuming stale BDF cache entries. */
++	if (p2pdma_vm_pair_bound(pdev, client))
++		return calc_map_type_and_dist(pdev, client, &dist, false);
++
++	rcu_read_lock();
++	p2pdma = rcu_dereference(pdev->p2pdma);
+ 
+ 	if (p2pdma)
+ 		type = xa_to_value(xa_load(&p2pdma->map_types,

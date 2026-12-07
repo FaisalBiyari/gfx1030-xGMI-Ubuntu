@@ -146,7 +146,7 @@ if [[ ! -d "$WORK/pristine" ]]; then
   for f in drivers/pci/setup-bus.c drivers/pci/setup-res.c drivers/pci/probe.c \
            kernel/resource.c drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c \
            drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c \
-           drivers/gpu/drm/amd/amdgpu/amdgpu_xgmi.c; do
+           drivers/gpu/drm/amd/amdgpu/amdgpu_xgmi.c drivers/pci/p2pdma.c; do
     mkdir -p "$WORK/pristine/$(dirname $f)"; cp "$f" "$WORK/pristine/$f"
   done
 fi
@@ -189,26 +189,33 @@ fi
 ok 'V620 powercap floor in place (other boards unaffected: PCI-ID gated)'
 
 # -------------------------------------------------- VM P2PDMA guest support -
-if git -C "$SRC" apply --reverse --check "$PATCH_DIR_REPO/suite/p2pdma-vm-guest.patch" 2>/dev/null; then
-  info 'p2pdma vm-guest patch already applied'
-else
-  git -C "$SRC" apply --check "$PATCH_DIR_REPO/suite/p2pdma-vm-guest.patch" ||
-    die 'p2pdma vm-guest patch does not apply cleanly (drift?) — refusing to guess'
-  git -C "$SRC" apply "$PATCH_DIR_REPO/suite/p2pdma-vm-guest.patch" || die 'p2pdma vm-guest apply failed'
-fi
-grep -q 'hypervisor the physical root complex is invisible' "$SRC/drivers/pci/p2pdma.c" || die 'p2pdma marker missing after apply'
-ok 'p2pdma VM-guest support in place (hypervisor-only relaxation)'
-
-# --------------------------------------------- bare P2PDMA force switch -----
-if git -C "$SRC" apply --reverse --check "$PATCH_DIR_REPO/suite/p2pdma-bare-force.patch" 2>/dev/null; then
-  info 'p2pdma bare-force patch already applied'
-else
-  git -C "$SRC" apply --check "$PATCH_DIR_REPO/suite/p2pdma-bare-force.patch" ||
-    die 'p2pdma bare-force patch does not apply cleanly (drift?) — refusing to guess'
-  git -C "$SRC" apply "$PATCH_DIR_REPO/suite/p2pdma-bare-force.patch" || die 'p2pdma bare-force apply failed'
-fi
-grep -q 'early_param("p2pdma_force_host_bridge"' "$SRC/drivers/pci/p2pdma.c" || die 'bare-force marker missing'
-ok 'p2pdma bare-force switch in place (cmdline-gated)'
+banner 'P2PDMA policy (explicit VM pairs; native-host legacy force option)'
+# The two patches share context. Validate them in their declared order in an
+# isolated temporary tree; reject old, partial or already-modified sources.
+P2P_STAGE=$(mktemp -d "$WORK/p2pdma-stage.XXXXXXXX")
+mkdir -p "$P2P_STAGE/drivers/pci"
+cp "$SRC/drivers/pci/p2pdma.c" "$P2P_STAGE/drivers/pci/p2pdma.c"
+(
+  cd "$P2P_STAGE"
+  # A separate git work tree prevents parent-repository prefix filtering.
+  git init -q
+  for name in p2pdma-vm-guest.patch p2pdma-bare-force.patch; do
+    git apply --check "$PATCH_DIR_REPO/suite/$name" ||
+      die "$name cannot apply to pinned source; discard old or partial workspace"
+    git apply "$PATCH_DIR_REPO/suite/$name" || die "$name apply failed"
+    git apply --reverse --check "$PATCH_DIR_REPO/suite/$name" ||
+      die "$name reverse verification failed"
+  done
+  grep -Fq 'early_param("p2pdma_vm_pair", p2pdma_vm_pair_setup);' drivers/pci/p2pdma.c ||
+    die 'VM pair policy missing'
+  grep -Fq '!(p2pdma_force_host_bridge && p2pdma_native_host())' drivers/pci/p2pdma.c ||
+    die 'native-host guard missing'
+) || { rm -rf -- "$P2P_STAGE"; die 'P2PDMA patch staging failed'; }
+cp "$P2P_STAGE/drivers/pci/p2pdma.c" "$SRC/drivers/pci/p2pdma.c"
+cmp -s "$P2P_STAGE/drivers/pci/p2pdma.c" "$SRC/drivers/pci/p2pdma.c" ||
+  die 'P2PDMA copy-back verification failed; discard source workspace'
+rm -rf -- "$P2P_STAGE"
+ok 'P2PDMA patches staged, applied and verified (VM exception default off)'
 
 # ------------------------------------------ archive-only dep stripping -----
 # linux-modules for a CUSTOM ABI would otherwise depend on
@@ -346,7 +353,7 @@ ok 'deps stripped for custom ABI'
   echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"
   echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
   echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
-  echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"; echo "p2pdma_vm_guest=yes"; echo "p2pdma_bare_force=yes"
+  echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"; echo "p2pdma_vm_guest=explicit_boot_bound_pairs"; echo "p2pdma_bare_force=native_host_only_legacy"
 } > "$OUT/MANIFEST.txt"
 ok "$found debs + SHA256SUMS + MANIFEST.txt in $OUT"
 echo; echo "DONE. Install on the same-class machine:"
