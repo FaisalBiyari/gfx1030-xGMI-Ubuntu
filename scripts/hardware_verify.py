@@ -156,10 +156,10 @@ def kfd_inventory(root, devices):
         if not gpu_id:  # CPU node
             continue
         props = properties(read(p / 'properties'))
-        keys = ('domain', 'location_id', 'vendor_id', 'device_id', 'drm_render_minor', 'hive_id')
+        keys = ('domain', 'location_id', 'vendor_id', 'device_id', 'drm_render_minor', 'hive_id', 'gfx_target_version')
         require(all(k in props for k in keys), 'missing KFD identity property')
-        domain, location, vendor, device, minor, hive = (int(props[k]) for k in keys)
-        require(0 <= domain <= 0xffff and 0 <= location <= 0xffff and 128 <= minor <= 0xffff and 0 <= hive <= U64,
+        domain, location, vendor, device, minor, hive, gfx = (int(props[k]) for k in keys)
+        require(0 <= domain <= 0xffff and 0 <= location <= 0xffff and 128 <= minor <= 0xffff and 0 <= hive <= U64 and 0 < gfx <= 0xffffffff,
                 'invalid KFD domain/location/render identity')
         bdf = f'{domain:04x}:{location >> 8:02x}:{location >> 3 & 31:02x}.{location & 7}'
         render = root / 'sys/class/drm' / f'renderD{minor}' / 'device'
@@ -171,7 +171,7 @@ def kfd_inventory(root, devices):
                 and gpu_id not in ids and bdf not in nodes and (not d.hive or hive == d.hive),
                 'duplicate or inconsistent KFD GPU/hive identity: ' + bdf)
         nodes[bdf] = {'node': int(p.name), 'gpu_id': gpu_id, 'render_minor': minor,
-                      'reported_kfd_hive_id': hive}
+                      'reported_kfd_hive_id': hive, 'gfx_target_version': gfx}
         ids.add(gpu_id)
     return nodes
 
@@ -194,11 +194,12 @@ def load_expected(path):
     require(isinstance(data['gpus'], dict) and 1 <= len(data['gpus']) <= 64, 'expected GPU inventory required')
     for bdf, gpu in data['gpus'].items():
         require(BDF.fullmatch(bdf) and isinstance(gpu, dict) and
-                set(gpu) == {'pci_id', 'min_bar_bytes', 'min_vram_bytes', 'min_visible_vram_bytes'} and isinstance(gpu['pci_id'], str)
+                set(gpu) == {'pci_id', 'min_bar_bytes', 'min_vram_bytes', 'min_visible_vram_bytes', 'gfx_target_version'} and isinstance(gpu['pci_id'], str)
                 and PCI_ID.fullmatch(gpu['pci_id']) and gpu['pci_id'].startswith('1002:')
                 and all(type(gpu[k]) is int and 0 < gpu[k] <= U64 for k in
                         ('min_bar_bytes', 'min_vram_bytes', 'min_visible_vram_bytes'))
-                and gpu['min_visible_vram_bytes'] <= gpu['min_vram_bytes'],
+                and gpu['min_visible_vram_bytes'] <= gpu['min_vram_bytes']
+                and type(gpu['gfx_target_version']) is int and 0 < gpu['gfx_target_version'] <= 0xffffffff,
                 'invalid expected GPU identity, BAR or VRAM requirement')
     require(isinstance(data['hives'], list), 'expected hives must be a list')
     seen = set()
@@ -218,6 +219,8 @@ def check_inventory(devices, nodes, expected):
         e = expected['gpus'][bdf]
         require(d.pci_id == e['pci_id'] and d.driver == 'amdgpu' and not d.vf,
                 'GPU identity, driver or VF mismatch: ' + bdf)
+        require(nodes[bdf]['gfx_target_version'] == e['gfx_target_version'],
+                'KFD target architecture differs from expectation: ' + bdf)
         require(d.bars and max(end-start+1 for _, start, end in d.bars) >= e['min_bar_bytes'],
                 'assigned BAR smaller than expectation: ' + bdf)
         require(d.vram >= e['min_vram_bytes'] and d.visible >= e['min_visible_vram_bytes'],
@@ -228,7 +231,8 @@ def check_inventory(devices, nodes, expected):
     groups = {}
     for d in devices.values():
         if d.hive:
-            require(d.mpx, 'non-MPX hive outside project verification scope: ' + d.bdf)
+            require(d.mpx and nodes[d.bdf]['gfx_target_version'] == 100300,
+                    'non-MPX/gfx1030 hive outside project verification scope: ' + d.bdf)
             groups.setdefault(d.hive, []).append(d)
     observed = set()
     for members in groups.values():
@@ -372,8 +376,9 @@ def main(argv=None, root=Path('/')):
     if args.expect:
         def expectation():
             nonlocal expected
-            expected = load_expected(args.expect)
-            require(release == expected['release'], 'running release differs from expected release')
+            candidate = load_expected(args.expect)
+            require(release == candidate['release'], 'running release differs from expected release')
+            expected = candidate
         report.check('expected release/inventory', expectation)
     else:
         report.emit('INCOMPLETE', 'expected inventory', 'no --expect file; discovery only')
