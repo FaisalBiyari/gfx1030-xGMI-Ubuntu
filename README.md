@@ -17,14 +17,15 @@ Resizable BAR. This kernel restores both:
 
 ## Installation
 
-**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy and V620 power-limit changes.
+**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit and ACS safety changes.
 Existing v1.3.0 binaries are unchanged and do not contain these changes.
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
 the [XGMI](docs/XGMI-QUALIFICATION.md), [PCI](docs/PCI-QUALIFICATION.md) and
 [VM P2PDMA](docs/VM-P2PDMA-QUALIFICATION.md) and
 [native P2PDMA](docs/BARE-P2PDMA-QUALIFICATION.md), and
-[V620 power](docs/V620-POWER-QUALIFICATION.md) qualification plans.
+[V620 power](docs/V620-POWER-QUALIFICATION.md), and
+[ACS](docs/ACS-QUALIFICATION.md) qualification plans.
 
 The experimental V620 range extension requires the driver-load option
 `amdgpu.v620_min_powercap_120w=1`. It does not establish that 120 W is
@@ -35,10 +36,11 @@ The development native override now requires an explicit `p2pdma_force_host_brid
 plus exact GPU identities and approved pair edges; the old flag alone does
 not enable it. See the native qualification guide before migrating.
 
-For guest development tests, use a controlled one-time trial boot with a
-recovery console and skip existing ACS configuration (`--no-p2p`). This
-does not remove earlier ACS settings. Do not automatically promote the
-kernel: installer and GRUB safety still require separate review.
+Stock ACS is the default on host and guest. The installer never applies
+ACS overrides; `--no-p2p` is retained for compatibility only. It rejects
+known legacy overrides before installation. Read the ACS migration guide
+first. Do not automatically promote the development kernel: installer
+and GRUB safety still require separate review.
 
 ### Method 1 — release packages (recommended)
 
@@ -67,9 +69,9 @@ Requirements: Ubuntu 26.04, amd64, Secure Boot disabled (unsigned kernel).
 
    If the trial boot fails for any reason, reboot normally; the previous kernel
    loads by itself. Installed packages are automatically `apt-mark hold`-ed;
-   existing kernels are never removed. The installer also configures GPU
-   peer-to-peer (ACS redirection on GPU-only PCIe bridges) for the detected
-   topology; re-run `scripts/configure-gpu-p2p.sh` after hardware changes.
+   existing kernels are never removed. ACS is not modified by installation.
+   An ACS trial is a separate, optional procedure for independently
+   qualified dedicated native hardware only. No persistent apply is provided.
 
 ### Method 2 — reproducible build from source
 
@@ -88,12 +90,15 @@ checksums and a manifest are written to `build-*/out/`; install with
 The historical bare-metal Mac Pro 2019 all-in-one script is retained at
 `patches/suite/MacPro2019LocalAI-AllInOne-v07.sh` for reference. Its embedded
 XGMI implementation predates the current patch and its installation workflow is
-not qualified for public use. Use `scripts/build-kernel.sh` for new builds.
-The legacy read-only ACS report remains available:
+disabled for execution on main. Use `scripts/build-kernel.sh` for new builds.
+The current read-only ACS report is available on qualified native hosts:
 
 ```bash
-bash patches/suite/MacPro2019LocalAI-AllInOne-v07.sh --acs-report   # read-only preview
+sudo bash scripts/configure-gpu-p2p.sh --report
 ```
+
+See [ACS qualification and migration](docs/ACS-QUALIFICATION.md) for explicit
+GPU approval, snapshot-bound trial planning and post-boot verification.
 
 ## Documentation
 
@@ -101,6 +106,7 @@ bash patches/suite/MacPro2019LocalAI-AllInOne-v07.sh --acs-report   # read-only 
 - `docs/COMPATIBILITY.md` — supported hardware, VM notes, health checks
 - `docs/VM-P2PDMA-QUALIFICATION.md` — explicit guest-pair policy and host/guest qualification
 - `docs/BARE-P2PDMA-QUALIFICATION.md` — explicit native-pair policy, migration and qualification
+- `docs/ACS-QUALIFICATION.md` — stock isolation, legacy migration and read-only trial planning
 - `docs/V620-POWER-QUALIFICATION.md` — experimental opt-in and power/thermal qualification
 - `AGENT.md` — build environment notes, references, known issues
 - `CHANGELOG.md` — release baselines
