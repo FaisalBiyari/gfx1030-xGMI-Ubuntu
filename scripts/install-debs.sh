@@ -6,20 +6,20 @@
 #   sudo ./install-debs.sh [debs-dir]            install + hold, no boot change
 #   sudo ./install-debs.sh --trial [debs-dir]    install + ONE-TIME boot test
 #   sudo ./install-debs.sh --default [debs-dir]  install + make permanent default
-#   --no-p2p                        skip automatic GPU peer-to-peer (ACS) setup
+#   --no-p2p                        compatibility flag; ACS is always skipped
 #
 # --trial:  next boot uses the new kernel exactly once (grub-reboot).
 #           After reboot run:  verify-kernel.sh  (exit 0 = good)
 #           then:  sudo grub-set-default saved-style promote (see README)
-# GPU peer-to-peer over PCIe switches is configured automatically for the
-# detected topology (scripts/configure-gpu-p2p.sh); no-op where not applicable.
+# Never configure ACS automatically. Review the separate, read-only ACS plan.
+# Previous persistent overrides are not automatically removed.
 # Nothing is removed. Previous kernels stay installed and bootable.
 # =============================================================================
 set -Eeuo pipefail
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
-MODE=install; DIR=; NO_P2P=0
+MODE=install; DIR=
 for a in "$@"; do case "$a" in
-  --trial) MODE=trial ;; --default) MODE=default ;; --no-p2p) NO_P2P=1 ;;
+  --trial) MODE=trial ;; --default) MODE=default ;; --no-p2p) : ;;
   *) DIR="$a" ;;
 esac; done
 DIR="${DIR:-./debs}"
@@ -27,6 +27,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 die(){ echo "[ERROR] $*" >&2; exit 1; }
 [[ "$(id -u)" == 0 ]] || die 'run with sudo'
+# An old managed drop-in can silently affect every kernel, including fallback.
+if [[ -e /etc/default/grub.d/gfx1030-xgmi-p2p.cfg || -L /etc/default/grub.d/gfx1030-xgmi-p2p.cfg ]]; then
+  die 'legacy ACS drop-in present; review and retire it using docs/ACS-QUALIFICATION.md before installing'
+fi
 . /etc/os-release; [[ "${VERSION_ID:-}" == "26.04" ]] || die 'Ubuntu 26.04 required'
 command -v grub-editenv >/dev/null || die 'grub tools missing'
 if command -v mokutil >/dev/null && mokutil --sb-state 2>/dev/null | grep -qi 'enabled'; then
@@ -61,15 +65,8 @@ for d in "${DEBS[@]}"; do HOLD_PKGS+=("$(dpkg-deb -f "$d" Package)"); done
 apt-mark hold "${HOLD_PKGS[@]}" >/dev/null
 echo "[OK] installed + held: ${HOLD_PKGS[*]}"
 
-# GPU peer-to-peer over PCIe switches: applied by default for this topology.
-if [[ "$NO_P2P" == 1 ]]; then
-  echo "[INFO] --no-p2p: GPU peer-to-peer (ACS) configuration skipped"
-elif [[ -f "$SCRIPT_DIR/configure-gpu-p2p.sh" ]]; then
-  bash "$SCRIPT_DIR/configure-gpu-p2p.sh" \
-    || echo "[WARN] P2P configuration failed (packages unaffected); rerun: sudo scripts/configure-gpu-p2p.sh"
-else
-  echo "[WARN] configure-gpu-p2p.sh not found beside installer — run it manually for PCIe P2P"
-fi
+# ACS policy is independent of package installation and boot promotion.
+echo '[INFO] ACS settings unchanged; use the separate read-only qualification workflow.'
 
 CURRENT=$(uname -r)
 case "$MODE" in
