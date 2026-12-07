@@ -69,6 +69,16 @@ static void list(const std::vector<Device> &ds) {
     }
     std::cout << "]}\n";
 }
+// A small tensor-parallel workload: each GPU multiplies its local A/B
+// shards; all-reduce then combines the independently checked partials.
+__global__ void local_gemm(float *out,const float *a,const float *b,std::size_t n) {
+    for (std::size_t i=blockIdx.x*blockDim.x+threadIdx.x;i<n;i+=std::size_t(gridDim.x)*blockDim.x) {
+        float v=0;
+        for (unsigned k=0;k<collective::gemm_inner;++k)
+            v+=a[(i/collective::gemm_cols)*collective::gemm_inner+k]*b[k*collective::gemm_cols+i%collective::gemm_cols];
+        out[i]=v;
+    }
+}
 template <typename T> struct Rank {
     int device;
     unsigned rank;
@@ -97,17 +107,41 @@ template <typename T> struct Rank {
         if (i < collective::guard || i >= count+collective::guard)
             return static_cast<T>(static_cast<float>(collective::guard_value(rank,i,source,it,ep)));
         const auto k = i-collective::guard;
-        return static_cast<T>(static_cast<float>(source ? collective::input(rank,k,it,ep) :
+        return static_cast<T>(static_cast<float>(source ?
+            (op=="sharded-gemm" ? collective::partial(rank,k,it,ep) : collective::input(rank,k,it,ep)) :
             completed ? collective::output(op,rank,ranks,k,n,it,ep) : collective::poison));
     }
     void initialize(const std::string &op, unsigned ranks, std::size_t n, unsigned it, unsigned ep) {
         HIP(hipSetDevice(device));
         for (bool source : {true,false}) {
             const auto count = (source?ns:nr)+2*collective::guard;
-            for (std::size_t i=0;i<count;++i) host[i]=expected(i,source,false,op,ranks,n,it,ep);
+            for (std::size_t i=0;i<count;++i) {
+                host[i]=expected(i,source,false,op,ranks,n,it,ep);
+                if (op=="sharded-gemm" && source && i>=collective::guard && i<count-collective::guard)
+                    host[i]=static_cast<T>(static_cast<float>(collective::poison));
+            }
             HIP(hipMemcpy(source?src:dst,host.data(),count*sizeof(T),hipMemcpyHostToDevice));
         }
         HIP(hipDeviceSynchronize());
+        if (op=="sharded-gemm") {
+            const auto rows=n/collective::gemm_cols;
+            std::vector<float> a(rows*collective::gemm_inner), b(collective::gemm_inner*collective::gemm_cols);
+            for (std::size_t i=0;i<a.size();++i)
+                a[i]=static_cast<float>(collective::matrix_a(rank,i/collective::gemm_inner,i%collective::gemm_inner,it,ep));
+            for (std::size_t i=0;i<b.size();++i)
+                b[i]=static_cast<float>(collective::matrix_b(rank,i/collective::gemm_cols,i%collective::gemm_cols,it,ep));
+            float *da=nullptr,*db=nullptr;
+            HIP(hipMalloc(reinterpret_cast<void **>(&da),a.size()*sizeof(float)));
+            HIP(hipMalloc(reinterpret_cast<void **>(&db),b.size()*sizeof(float)));
+            HIP(hipMemcpy(da,a.data(),a.size()*sizeof(float),hipMemcpyHostToDevice));
+            HIP(hipMemcpy(db,b.data(),b.size()*sizeof(float),hipMemcpyHostToDevice));
+            hipLaunchKernelGGL(local_gemm,dim3(static_cast<unsigned>(std::min<std::size_t>((n+255)/256,4096))),
+                               dim3(256),0,stream,reinterpret_cast<float *>(src+collective::guard),da,db,n);
+            HIP(hipGetLastError());
+            HIP(hipStreamSynchronize(stream));
+            HIP(hipFree(da));
+            HIP(hipFree(db));
+        }
     }
     std::uint64_t verify(bool completed, const std::string &op, unsigned ranks,
                          std::size_t n, unsigned it, unsigned ep) {
@@ -170,7 +204,7 @@ template <typename T> static void run(const std::vector<Device> &ds, const std::
                     HIP(hipSetDevice(r.device));
                     auto *s=r.src+collective::guard;
                     auto *d=r.dst+collective::guard;
-                    if (op=="all-reduce") NCCL(ncclAllReduce(s,d,n,type,ncclSum,r.comm,r.stream));
+                    if (op=="all-reduce" || op=="sharded-gemm") NCCL(ncclAllReduce(s,d,n,type,ncclSum,r.comm,r.stream));
                     else if (op=="all-gather") NCCL(ncclAllGather(s,d,n,type,r.comm,r.stream));
                     else if (op=="reduce-scatter") NCCL(ncclReduceScatter(s,d,n,type,ncclSum,r.comm,r.stream));
                     else NCCL(ncclBroadcast(s,d,n,type,static_cast<int>((it+ep)%ranks),r.comm,r.stream));
@@ -216,9 +250,11 @@ int main(int argc,char **argv) {
         if (argc==2 && std::string(argv[1])=="--list") { list(all); return 0; }
         if (argc<8 || argc>22) throw std::runtime_error("usage: rccl-worker OP int32|float32|float16|bfloat16 COUNT ITERATIONS EPOCHS BDF BDF [...]");
         std::string op(argv[1]),dtype(argv[2]);
-        if (op!="all-reduce" && op!="all-gather" && op!="reduce-scatter" && op!="broadcast")
+        if (op!="all-reduce" && op!="all-gather" && op!="reduce-scatter" && op!="broadcast" && op!="sharded-gemm")
             throw std::runtime_error("invalid operation");
         const auto n=number(argv[3],1,1024*1024), it=number(argv[4],2,128), ep=number(argv[5],2,8);
+        if (op=="sharded-gemm" && (dtype!="float32" || n%collective::gemm_cols))
+            throw std::runtime_error("sharded GEMM requires float32 and complete 32-column rows");
         std::vector<Device> selected;
         for (int i=6;i<argc;++i) {
             const std::string b(argv[i]);
