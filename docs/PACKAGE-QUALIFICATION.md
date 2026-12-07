@@ -83,8 +83,10 @@ sudo python3 scripts/iommu_policy.py --check-install
 sudo bash scripts/configure-gpu-p2p.sh --check-clean
 ```
 
-The install-only command, for an independently approved development
-bundle on a disposable qualification system, is:
+First complete the known-good one-time boot probe and confirmation in
+[GRUB qualification](GRUB-QUALIFICATION.md). The installer refuses to
+start without that journal. The install-only command, for an independently
+approved bundle on a disposable qualification system, is:
 
 ```bash
 sudo bash scripts/install-debs.sh --abi 4345 \
@@ -105,7 +107,9 @@ managers. Debian hooks may regenerate initramfs/GRUB, trigger DKMS or
 partially change package/boot state. On any error do not reboot or
 blindly rerun; inspect dpkg state, logs, boot entries and fallback files
 with the recovery console available. No automatic rollback is claimed.
-The explicit --trial and --default modes are disabled until Correction 9.
+The installer records intent before dpkg and checks the saved fallback
+again after package hooks complete. Explicit trial scheduling, promotion
+and rollback are separate operations in manage_boot.py; see the GRUB guide.
 Even a successful install is not authorization to reboot or promote.
 
 ## Qualification gates
