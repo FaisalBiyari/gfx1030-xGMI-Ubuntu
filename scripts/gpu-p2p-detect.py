@@ -40,6 +40,8 @@ class Device:
     device: int
     subvendor: int
     subdevice: int
+    revision: int
+    external: bool
     cls: int
     driver: str
     override: str
@@ -83,7 +85,10 @@ def inventory(root):
             override = ""
         vf = (p / "physfn").is_symlink()
         vfs_file = p / "sriov_numvfs"
-        vfs = int(read(vfs_file)) if vfs_file.exists() else 0
+        vfs = max(int(read(vfs_file)) if vfs_file.exists() else 0,
+                  len(list(p.glob('virtfn*'))))
+        external = any(read(p / name) != '0' for name in ('external_facing', 'untrusted')
+                       if (p / name).exists())
         require(vfs >= 0, f"invalid VF count: {p.name}")
         group = ()
         if (p / "iommu_group").is_symlink():
@@ -95,6 +100,7 @@ def inventory(root):
             require(p.name in group, f"missing self in IOMMU group: {p.name}")
         devices[p.name] = Device(p.name, ancestry, hexfield(p / "vendor"), hexfield(p / "device"),
                                  hexfield(p / "subsystem_vendor"), hexfield(p / "subsystem_device"),
+                                 hexfield(p / "revision", 0xff), external,
                                  hexfield(p / "class", 0xffffff), driver, override, vf, vfs, group)
     require(devices, "no PCI devices detected")
     for d in devices.values():
@@ -178,9 +184,9 @@ def config_state(d, config):
 
 def check_host_ownership(devices):
     for d in devices.values():
-        require(not d.vf and not d.vfs and not d.driver.startswith(("vfio", "pci-stub", "xen-pciback")),
+        require(not d.vf and not d.vfs and "vfio" not in d.driver and d.driver not in ("pci-stub", "xen-pciback"),
                 f"host has VF/SR-IOV or passthrough ownership: {d.bdf}")
-        require(not d.override.startswith(("vfio", "pci-stub", "xen-pciback")),
+        require("vfio" not in d.override and d.override not in ("pci-stub", "xen-pciback"),
                 f"host has passthrough driver override: {d.bdf}")
 
 
@@ -190,7 +196,7 @@ def evaluate(root, devices, config):
     # External/hotplug paths cannot qualify merely by selecting a deeper root.
     for a in devices[root].ancestry[:-1]:
         ancestor = devices[a]
-        require(ancestor.driver in ("", "pcieport") and not ancestor.override,
+        require(ancestor.driver in ("", "pcieport") and not ancestor.override and not ancestor.external,
                 f"non-native ancestor ownership: {a}")
         config_state(ancestor, config)
     gpus = [d for d in children if d.gpu]
@@ -198,7 +204,7 @@ def evaluate(root, devices, config):
     allowed_group = {d.bdf for d in children} | set(devices[root].ancestry[:-1])
     bridges, targets = [], []
     for d in children:
-        require(not d.override, f"driver override set: {d.bdf}")
+        require(not d.override and not d.external, f"driver override or external/untrusted device: {d.bdf}")
         require(set(d.group) <= allowed_group, f"IOMMU group escapes selected subtree: {d.bdf}")
         if d.bridge:
             require(d.driver in ("", "pcieport"), f"non-native bridge driver: {d.bdf}")
@@ -214,7 +220,8 @@ def evaluate(root, devices, config):
         active = config_state(d, config)
         if d.bridge:
             bridges.append(d.selector)
-            if active:
+            # Do not relax a root port; limit the additional exception to switch ports.
+            if active and not re.search(r"Express \(v\d+\) Root Port", config(d.bdf)):
                 targets.append(d.selector)
         else:
             require(not active, f"endpoint ACS redirection unsupported: {d.bdf}")
@@ -245,30 +252,51 @@ def collect(roots, devices, config):
     return sorted(bridges), sorted(targets)
 
 
-def make_plan(roots, devices, config):
+def affected_gpus(roots, devices):
+    return sorted(d.bdf for d in devices.values() if d.gpu and any(r in d.ancestry for r in roots))
+
+
+def make_plan(roots, approved_gpus, devices, config):
     bridges, targets = collect(roots, devices, config)
+    require(sorted(approved_gpus) == affected_gpus(roots, devices),
+            "explicit GPU approvals must exactly match affected GPUs")
     require(targets, "no active bridge redirection to disable")
     option = "pci=disable_acs_redir=" + ";".join(targets)
     require(len(option) < 2048, "ACS option exceeds x86 command-line budget")
-    return {"schema": 1, "roots": sorted(roots), "fingerprint": fingerprint(devices),
+    return {"schema": 1, "roots": sorted(roots), "gpus": sorted(approved_gpus), "fingerprint": fingerprint(devices),
             "bridges": bridges, "targets": targets, "trial_option": option}
 
 
 def verify_plan(plan, devices, config, cmdline):
-    require(isinstance(plan, dict) and set(plan) == {"schema", "roots", "fingerprint", "bridges",
+    require(isinstance(plan, dict) and set(plan) == {"schema", "roots", "gpus", "fingerprint", "bridges",
                                                     "targets", "trial_option"} and plan["schema"] == 1,
             "invalid plan schema")
     require(all(isinstance(plan[k], list) and all(isinstance(v, str) for v in plan[k])
-                for k in ("roots", "bridges", "targets")), "invalid plan lists")
+                for k in ("roots", "gpus", "bridges", "targets")), "invalid plan lists")
     require(plan["fingerprint"] == fingerprint(devices), "PCI topology/identity/ownership changed")
     bridges, active = collect(plan["roots"], devices, config)
+    require(plan["gpus"] == affected_gpus(plan["roots"], devices), "approved GPUs changed")
     require(bridges == plan["bridges"] and plan["targets"] and
             plan["targets"] == sorted(set(plan["targets"])) and set(plan["targets"]) <= set(bridges),
             "invalid or changed target bridge set")
     expected = "pci=disable_acs_redir=" + ";".join(plan["targets"])
     require(plan["trial_option"] == expected, "plan option does not match targets")
     check_cmdline(cmdline, expected)
-    require(not active, "ACS redirect still active on selected bridges")
+    require(not active, "ACS redirect still active on selected switch ports")
+
+
+def check_boot_sources(root=Path("/")):
+    paths = [root / "etc/default/grub", root / "boot/grub/grub.cfg", root / "etc/kernel/cmdline"]
+    paths += sorted((root / "etc/default/grub.d").glob("*.cfg"))
+    for path in paths:
+        if not path.exists():
+            require(not path.is_symlink() and path != root / "boot/grub/grub.cfg",
+                    f"missing boot evidence: {path}")
+            continue
+        for line in path.read_text().splitlines():
+            if not line.lstrip().startswith("#"):
+                require(not re.search(r"disable_acs_redir|config_acs|pcie_acs_override", line),
+                        f"existing ACS configuration in {path}; review and retire before trial")
 
 
 def main():
@@ -278,11 +306,14 @@ def main():
     modes.add_argument("--plan", action="store_true")
     modes.add_argument("--verify-plan", type=Path)
     ap.add_argument("--root", action="append", default=[])
+    ap.add_argument("--gpu", action="append", default=[])
+    ap.add_argument("--snapshot")
     ap.add_argument("--accept-acs-risk", action="store_true")
     args = ap.parse_args()
-    require(args.plan or not (args.root or args.accept_acs_risk), "plan options require --plan")
+    require(args.plan or not (args.root or args.gpu or args.snapshot or args.accept_acs_risk), "plan options require --plan")
     native_check()
     require(not os.path.lexists(LEGACY), "legacy managed ACS drop-in exists; retire it before trials")
+    check_boot_sources()
     cmdline = read(Path("/proc/cmdline"))
     devices = inventory(Path("/sys/bus/pci/devices"))
     check_host_ownership(devices)
@@ -292,17 +323,25 @@ def main():
     elif args.plan:
         require(args.accept_acs_risk, "explicit --accept-acs-risk required")
         check_cmdline(cmdline)
-        plan = make_plan(args.root, devices, read_config)
+        require(args.snapshot == fingerprint(devices), "review a fresh report and supply its fingerprint")
+        plan = make_plan(args.root, args.gpu, devices, read_config)
+        require(fingerprint(inventory(Path("/sys/bus/pci/devices"))) == plan["fingerprint"],
+                "PCI inventory changed during planning")
         require(len(cmdline.encode()) + 1 + len(plan["trial_option"]) < 2048, "boot command line too long")
         print(json.dumps(plan, indent=2, sort_keys=True))
     else:
         check_cmdline(cmdline)
+        for d in devices.values():
+            print(f"PCI {d.bdf} {d.vendor:04x}:{d.device:04x}:{d.subvendor:04x}:{d.subdevice:04x} "
+                  f"rev={d.revision:02x} driver={d.driver or 'none'} group={','.join(d.group)} "
+                  f"path={d.selector} override={d.override!r} vf={d.vf} vfs={d.vfs} external={d.external}")
+        print(f"SNAPSHOT_SHA256={fingerprint(devices)}")
         all_targets = set()
         for d in devices.values():
             if d.bridge and sum(g.gpu and d.bdf in g.ancestry for g in devices.values()) >= 2:
                 try:
                     _, targets = evaluate(d.bdf, devices, read_config)
-                    print(f"ACS-CANDIDATE {d.bdf} targets={';'.join(targets)}")
+                    print(f"ACS-CANDIDATE {d.bdf} gpus={','.join(affected_gpus([d.bdf], devices))} targets={';'.join(targets)}")
                     all_targets.update(targets)
                 except ValueError as exc:
                     print(f"ACS-EXCLUDED {d.bdf}: {exc}")
