@@ -104,6 +104,38 @@ Full compilation and hardware qualification are required. See
   avoided until the upstream fix lands; pin the host to a 6.x PVE kernel and
   run this kernel in the guest.
 
+### 4.1. Development VM P2PDMA policy (Correction 3)
+
+The historical guest patch automatically relaxed the host-bridge whitelist
+for pairs under one virtual bridge. Virtual topology does not establish
+physical routing, host DMA mappings or ownership. The replacement is off
+by default and only adds an exception after ordinary Linux host-bridge
+checks reject the path; upstream-approved paths and XGMI remain independent.
+
+- Only detected x86 KVM guests qualify. Each endpoint requires the full
+  guest BDF and vendor/device/subsystem vendor/subsystem device tuple.
+  Initial candidates: reference V620 (1002:73a1:1002:0e34) and Apple MPX
+  1002:73ab or 1002:73a2 with subsystem vendor 106b.
+- Both endpoints must be distinct registered, connected, trusted PCIe
+  display endpoints without VF identity or active VFs and share a virtual
+  host bridge. These checks cannot establish host isolation or routing.
+- Repeated `p2pdma_vm_pair` parameters authorize explicit unordered pairs
+  (up to 32, subject to boot command-line limits). Any malformed, duplicate,
+  unresolved or ineligible entry rejects the entire local policy.
+- Late-init binding holds references to device objects for the boot, not
+  reusable BDFs. Bound pairs are recalculated on mapping lookup; the local
+  exceptional mapping result is not cached by BDF. Existing DMA mappings
+  are not revoked, and upstream cache/lifecycle handling is unchanged.
+- The legacy bare-metal force option is restricted to detected native x86
+  systems pending Correction 4. Detection is not attestation; hidden
+  hypervisor identity is unsupported.
+
+Apply both P2PDMA patches in order to fresh pinned source, using the staged
+builder. Full compilation, early/late driver-probe ordering, numerical
+transfers and lifecycle tests remain mandatory. See
+[VM-P2PDMA-QUALIFICATION.md](VM-P2PDMA-QUALIFICATION.md) for the exact
+boot-option syntax, host evidence and positive/negative test gates.
+
 ## 5. GPU peer-to-peer over PCIe switches (ACS selection)
 
 For GPUs that share a PCIe switch but have no Infinity Fabric link between
@@ -116,7 +148,9 @@ discovers eligible bridges (>= 2 same-vendor GPUs in a subtree with no
 unrelated endpoints, no active SR-IOV VFs, no VFIO ownership) and writes
 `pci=disable_acs_redir=<BDF list>` through the GRUB drop-in
 `/etc/default/grub.d/gfx1030-xgmi-p2p.cfg`. Topologies with no qualifying
-bridges (per-slot root ports, virtual machines) are a no-op.
+bridges are a no-op. The existing detector does not establish VM identity
+or host isolation: skip it in guests using `--no-p2p`. This does not undo
+previous settings. ACS safety remains a separate release-readiness correction.
 
 ACS redirection lowers PCIe isolation on the selected bridges; the discovery
 deliberately excludes any bridge shared with storage, networking or
