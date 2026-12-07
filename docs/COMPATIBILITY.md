@@ -26,6 +26,19 @@ The existing general kernel verifier still assumes a four-node hive and
 standalone, PCIe-only or independent-hive configurations; its hardware-aware
 replacement is a separate release-readiness correction.
 
+## Development package eligibility
+
+Only the exact approved five-package development bundle for a fresh
+ABI 4345 through 4999 is eligible for the current installer. Historical
+release ABIs are not accepted. Detected ZFS mounts or configured ZFS
+filesystems and loaded ZFS/v4l2loopback modules are excluded; independently
+review all storage and boot dependencies. The target modules package
+must pass the translated IOMMU configuration checks.
+
+See [package qualification](PACKAGE-QUALIFICATION.md). Installation
+does not establish boot readiness, and the explicit trial/default modes
+are disabled pending Correction 9.
+
 ## IOMMU and safe boot defaults
 
 - Preserve translated DMA on native systems. `iommu=nopt` or
@@ -37,7 +50,7 @@ replacement is a separate release-readiness correction.
   evidence; absent storage is not qualified.
 - The development installer rejects known unsafe or ambiguous IOMMU
   and VFIO settings and persistent experimental options. It never
-  changes these settings automatically. Its target-image gate accepts
+  changes these settings automatically. Its target modules-package gate accepts
   translated strict or lazy compiled defaults, not identity DMA.
 - A guest need not expose a virtual IOMMU; its host must independently
   qualify ownership, mappings and interrupt remapping. Containers and
