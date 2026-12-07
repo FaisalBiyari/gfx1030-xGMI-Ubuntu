@@ -211,5 +211,77 @@ class Integrity(unittest.TestCase):
         p.check_simulation(result, EXPECTED, VERSION)
 
 
+class CompanionBaseline(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.mounts = self.root / 'proc/self/mountinfo'
+        self.mounts.parent.mkdir(parents=True)
+        self.mounts.write_text('24 1 8:1 / / rw - ext4 /dev/sda1 rw\n')
+        self.fstab = self.root / 'etc/fstab'
+        self.fstab.parent.mkdir()
+        self.fstab.write_text('UUID=example / ext4 defaults 0 1\n')
+        self.modules = self.root / 'sys/module'
+        self.modules.mkdir(parents=True)
+        (self.modules / 'amdgpu').mkdir()
+
+    def test_clean_baseline(self):
+        self.fstab.write_text('# tank/data /data zfs defaults 0 0\n\nUUID=example / ext4 defaults 0 1 # zfs\n')
+        self.mounts.write_text('24 1 8:1 / / rw - ext4 /dev/zfs-named-disk rw\n')
+        p.check_companion_baseline(self.root)
+
+    def test_mounted_zfs(self):
+        with self.mounts.open('a') as f:
+            f.write('25 24 0:42 / /data rw - zfs tank/data rw\n')
+        with self.assertRaisesRegex(ValueError, 'ZFS filesystem mounted'):
+            p.check_companion_baseline(self.root)
+
+    def test_configured_zfs(self):
+        self.fstab.write_text('tank/data /data zfs noauto 0 0\n')
+        with self.assertRaisesRegex(ValueError, 'ZFS filesystem configured'):
+            p.check_companion_baseline(self.root)
+
+    def test_loaded_companions(self):
+        for name in ('zfs', 'v4l2loopback'):
+            with self.subTest(module=name):
+                module = self.modules / name
+                module.mkdir()
+                with self.assertRaisesRegex(ValueError, 'omitted companion module'):
+                    p.check_companion_baseline(self.root)
+                module.rmdir()
+
+    def test_missing_evidence(self):
+        for path in (self.mounts, self.fstab, self.modules):
+            with self.subTest(path=path):
+                moved = path.with_name(path.name + '.saved')
+                path.rename(moved)
+                try:
+                    with self.assertRaises(OSError):
+                        p.check_companion_baseline(self.root)
+                finally:
+                    moved.rename(path)
+
+    def test_malformed_evidence(self):
+        original = self.mounts.read_text()
+        for text in ('', 'malformed mountinfo\n', '24 1 8:1 / / rw - ext4\n'):
+            with self.subTest(mountinfo=text), self.assertRaises(ValueError):
+                self.mounts.write_text(text)
+                p.check_companion_baseline(self.root)
+        self.mounts.write_text(original)
+        self.fstab.write_text('tank/data /data\n')
+        with self.assertRaises(ValueError):
+            p.check_companion_baseline(self.root)
+
+    def test_preflight_stops_before_package_manager(self):
+        self.fstab.write_text('tank/data /data zfs defaults 0 0\n')
+        real_check = p.check_companion_baseline
+        with patch.object(p, 'validate_packages', return_value=[]),              patch.object(p, 'secure_boot', return_value='legacy-BIOS-candidate'),              patch.object(p, 'check_companion_baseline', side_effect=lambda: real_check(self.root)) as check,              patch.object(p, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'ZFS filesystem configured'):
+                p.preflight(self.root, ABI)
+            check.assert_called_once_with()
+            run.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
