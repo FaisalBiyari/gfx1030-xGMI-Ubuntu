@@ -165,28 +165,39 @@ ownership lifecycle, driver ordering, numerical correctness and bandwidth
 tests remain mandatory. The patch does not change ACS or IOMMU policy.
 See [BARE-P2PDMA-QUALIFICATION.md](BARE-P2PDMA-QUALIFICATION.md).
 
-## 5. GPU peer-to-peer over PCIe switches (ACS selection)
+## 5. GPU peer-to-peer over PCIe switches (Correction 6)
 
-For GPUs that share a PCIe switch but have no Infinity Fabric link between
-them (e.g. Radeon Pro V620 multi-GPU configurations), ACS redirection forces
-peer transactions upstream to the root complex and back down. Disabling ACS
-redirection on those bridges lets the switch take the direct path.
+ACS request/completion redirection and egress control can prevent or
+redirect direct peer transactions. Relaxing ACS may permit a switch-local
+route, but can also weaken DMA isolation. Stock ACS is the default.
 
-`scripts/configure-gpu-p2p.sh` — invoked by `install-debs.sh` by default —
-discovers eligible bridges (>= 2 same-vendor GPUs in a subtree with no
-unrelated endpoints, no active SR-IOV VFs, no VFIO ownership) and writes
-`pci=disable_acs_redir=<BDF list>` through the GRUB drop-in
-`/etc/default/grub.d/gfx1030-xgmi-p2p.cfg`. Topologies with no qualifying
-bridges are a no-op. The existing detector does not establish VM identity
-or host isolation: skip it in guests using `--no-p2p`. This does not undo
-previous settings. ACS safety remains a separate release-readiness correction.
+The installer no longer configures ACS. Its preflight audits known GRUB
+sources and the running command line for legacy overrides; it does not
+remove them. The archived v07 all-in-one execution path is disabled.
+The current configuration helper is read-only: report, clean-source check,
+explicit trial plan and post-boot verification. There is no persistent
+apply or runtime register-write mode.
 
-ACS redirection lowers PCIe isolation on the selected bridges; the discovery
-deliberately excludes any bridge shared with storage, networking or
-Thunderbolt functions, and the setting must never be used with untrusted VFIO
-guests on the affected fabric. ACS steering makes P2P possible; it is not
-proof of correct peer transfers (verify with `rocm-smi --showtopo` and a
-peer bandwidth test).
+Planning requires detected native x86_64, explicit GPU identities and
+AMDGPU ownership, no active VFs or passthrough ownership on the host, and
+closed, translated endpoint IOMMU groups. A selected subtree may contain
+only eligible GPUs, supported companion audio and the necessary bridges.
+Root-port selectors, external/hotplug paths and unrelated endpoints are
+excluded. Consent is tied to a reviewed PCI/ACS snapshot. The plan uses
+semicolon-separated physical PCI function paths, not a comma-separated
+BDF list, and preserves the original control state for comparison.
+
+A temporary boot-time option may be used only on independently qualified,
+dedicated trusted hardware. Verification checks the exact option, unchanged
+device identities/ownership, group closure and expected control changes
+within the selected scope. This is not runtime isolation enforcement,
+a signed authorization, or proof of routing. The path may change before
+early PCI enumeration. Do not reassign or hotplug devices during trials.
+Numerical peer transfers, physical isolation and performance remain
+separate qualification gates.
+
+See [ACS-QUALIFICATION.md](ACS-QUALIFICATION.md) for migration, usage and
+required evidence.
 
 ## 6. V620 minimum power limit floor (Correction 5)
 
