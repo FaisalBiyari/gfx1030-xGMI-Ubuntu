@@ -76,6 +76,7 @@ done
 python3 "$HERE/package_integrity.py" names --abi "$CUSTOM_ABI_NUM" >/dev/null || die 'invalid development ABI'
 mkdir -p "$WORK/out" "$WORK/src"
 [[ -z "$(find "$WORK/out" -mindepth 1 -print -quit)" ]] || die 'output directory not empty; use a fresh workspace'
+[[ -z "$(find "$WORK/src" -maxdepth 2 -name '*.deb' -print -quit)" ]] || die 'stale source package outputs; use a fresh workspace'
 WORK=$(realpath "$WORK"); OUT="$WORK/out"
 [[ "$WORK" != *' '* ]] || die 'workspace path must not contain spaces'
 FREE_KIB=$(df -Pk "$WORK" | awk 'NR==2{print $4}')
@@ -175,7 +176,7 @@ ok 'IFLB patch in place'
 # ---------------------------------------------------- PCI upstream chain ----
 banner 'PCI resource fix series (11 pinned upstream commits + local ALIGN patch)'
 python3 "$HERE/apply-pci-series.py" --source "$SRC" --patch-dir "$PATCH_DIR_REPO" \
-  --report "$OUT/PCI-SERIES.json" || die 'PCI series failed; discard source workspace and inspect the log'
+  --report "$WORK/PCI-SERIES.json" || die 'PCI series failed; discard source workspace and inspect the log'
 ok 'PCI series staged, applied and byte-verified'
 
 # ------------------------------------------------ V620 powercap floor -------
@@ -262,7 +263,8 @@ p.write_text('\n'.join(lines) + '\n')
 CHLOG_PY
 fi
 [[ "$(dpkg-parsechangelog -l "$CHANGELOG" -S Version)" == "$NEW_VERSION" ]] || die 'custom version not applied'
-fakeroot debian/rules debian/control > "$WORK/control-generation.log" 2>&1 ||
+export do_linux_main_modules_depends=false
+fakeroot debian/rules debian/control do_linux_main_modules_depends=false > "$WORK/control-generation.log" 2>&1 ||
   { tail -20 "$WORK/control-generation.log" >&2; die 'control regeneration failed'; }
 for pkg in "linux-modules-$KREL" "linux-image-unsigned-$KREL" "linux-headers-$KREL"; do
   grep -Fxq "Package: $pkg" debian/control || die "debian/control missing $pkg"
@@ -319,7 +321,7 @@ export DEBFULLNAME='gfx1030-xGMI-Ubuntu' DEBEMAIL='build@localhost'
 info "JOBS=$JOBS"
 BUILD_LOG="$WORK/build-$KREL.log"
 set +e
-fakeroot debian/rules binary-headers binary-generic binary-perarch > "$BUILD_LOG" 2>&1
+fakeroot debian/rules binary-headers binary-generic binary-perarch do_linux_main_modules_depends=false > "$BUILD_LOG" 2>&1
 rc=$?
 set -e
 [[ $rc -eq 0 ]] || { tail -30 "$BUILD_LOG" >&2; die "build failed rc=$rc (log: $BUILD_LOG)"; }
@@ -339,10 +341,9 @@ for name in "${EXPECTED_DEBS[@]}"; do
   cp -- "${candidates[0]}" "$OUT/$name"
   found=$((found+1))
 done
-for deb in "$OUT"/linux-modules-*.deb; do
-  python3 "$HERE/package_integrity.py" repack-modules --abi "$CUSTOM_ABI_NUM" --package "$deb" ||
-    die 'modules dependency validation/repack failed'
-done
+# Ubuntu 26.04 supports disabling external companion dependencies at build time.
+# Fail sealing if the pinned packaging ignored that option; never rewrite finished debs.
+cp -- "$WORK/PCI-SERIES.json" "$OUT/PCI-SERIES.json"
 # The sealed bundle validates the IOMMU config in the modules package.
 # provenance diff (suite patch regenerated if working pristine copy exists)
 if [[ -d "$WORK/pristine" ]]; then
@@ -355,7 +356,7 @@ MANIFEST_RESULT=$(python3 "$HERE/package_integrity.py" seal --abi "$CUSTOM_ABI_N
 info "$MANIFEST_RESULT"
 {
   echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"; echo "$MANIFEST_RESULT"
-  echo "iommu_policy=validated_in_modules_payload"; echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
+  echo "iommu_policy=validated_in_modules_payload"; echo "linux_main_modules_depends=false"; echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
   echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
   echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=experimental_opt_in_default_off"; echo "p2pdma_vm_guest=explicit_boot_bound_pairs"; echo "p2pdma_bare_force=explicit_native_gpu_pairs"
 } > "$OUT/MANIFEST.txt"
