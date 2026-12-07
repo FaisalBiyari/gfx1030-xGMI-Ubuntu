@@ -397,3 +397,39 @@ example configurations, commands and evidence limitations. Synthetic
 fixtures are not physical hardware or binary attestation. Numerical peer
 transfers, collective/workload validation and actual platform
 qualification remain separate release gates.
+
+## 12. Raw GPU peer-memory numerical validation (Correction 12)
+
+The metadata-only shell verifiers remain independent of the numerical
+qualification tools in `validation/`. The HIP worker allocates separate
+non-managed device buffers, validates allocation ownership, and initializes
+each payload with a deterministic changing seed and a complemented target.
+Independent source/target guard regions and all payload words are checked
+before and after every transfer, including both directions in a
+bidirectional case. Every HIP API call and synchronization must succeed.
+
+The SM write case executes on the source GPU and writes destination VRAM;
+the SM read case executes on the destination and reads source VRAM.
+Runtime copy cases call hipMemcpyPeerAsync with peer SDMA requested on
+or off in a fresh process. This requests a runtime policy, not an observed
+engine. The staged control performs explicit device-to-pinned-host and
+host-to-device copies. It cannot replace a failed peer case.
+
+The Python scheduler binds the approved PCI identities and exact release
+to explicit ordered pairs, validates HIP BDF/architecture inventory,
+bounds sizes, iterations, case count and worker execution, and rejects
+malformed, mismatched or partial worker results. Skips and omitted
+bidirectional coverage produce an incomplete verdict. The report records
+per-case checked-word counts, synchronized wall-clock throughput,
+runtime options, boot and source/worker identities. It does not establish
+a physical isolation boundary, continuous ownership or a signed
+attestation. Every peer route is UNVERIFIED absent independent evidence.
+
+The synthetic regressions passed (run 47908361957: 119 Python test
+methods and the C++ pattern executable). Compile-only run 47910139798
+built the gfx1030 worker using Ubuntu 26.04 HIP 7.1 and Clang 21.1.8,
+with an observed HIP fat binary. Actual transfer execution, physical
+routing, SDMA engine confirmation and workload qualification remain
+unverified. See [numerical P2P qualification](NUMERICAL-P2P-QUALIFICATION.md)
+for the explicit matrix, controls, exit codes and independent evidence
+requirements.
