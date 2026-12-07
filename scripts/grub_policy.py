@@ -47,6 +47,22 @@ def check_header(text):
         'set default="${saved_entry}"',
         'fi',
     ]
+    # GRUB 2.14 may have a guarded external env_block branch. We only
+    # support the normal file, and read_env refuses an env_block variable.
+    external_save = ['if [ "${env_block}" ] ; then',
+                     'save_env -f "${env_block}" next_entry', 'else',
+                     'save_env next_entry', 'fi']
+    external_load = ['if [ "${env_block}" ] ; then',
+                     'set env_block="(${root})${env_block}"',
+                     'export env_block', 'load_env -f "${env_block}"', 'fi']
+    def replace_block(block, replacement):
+        matches = [i for i in range(len(lines)) if lines[i:i+len(block)] == block]
+        require(len(matches) <= 1, 'ambiguous external environment guard')
+        if matches:
+            i = matches[0]
+            lines[i:i+len(block)] = replacement
+    replace_block(external_load, [])
+    replace_block(external_save, ['save_env next_entry'])
     matches = [i for i in range(len(lines)) if lines[i:i+len(branch)] == branch]
     require(len(matches) == 1 and lines.count('load_env') == 1
             and lines.index('load_env') < matches[0], 'unsupported saved-default/one-shot GRUB header')
@@ -57,8 +73,13 @@ def check_header(text):
             'automatic savedefault is enabled')
     require(not re.search(r'^\s*(?:set\s+)?fallback\s*=', text, re.M),
             'custom GRUB fallback policy unsupported')
-    require(not re.search(r'^\s*save_env\s+(?:-f|--file)', text, re.M),
+    # Any remaining external accesses are unsupported except the known
+    # guarded saved_entry write in the unused savedefault function.
+    alt = [l for l in lines if re.match(r'(?:save_env|load_env)\s+(?:-f|--file)', l)]
+    require(all(l == 'save_env -f "${env_block}" saved_entry' for l in alt) and len(alt) <= 1,
             'alternate GRUB environment unsupported')
+    require(not re.search(r'^\s*(?:save_env|load_env)\s+(?:-f|--file)', text.replace(header, ''), re.M),
+            'external environment access outside header')
 
 
 def parse_entry(text, release):
@@ -114,6 +135,8 @@ def parse_entry(text, release):
             matches.append((parent, ident, body))
     require(len(matches) == 1, 'expected one stable advanced normal GRUB entry for ' + release)
     parent, ident, body = matches[0]
+    require(not any(re.match(r'^\s*initrdfail(?:\s|$)', l) for l in body),
+            'automatic initramfs retry in selected entry is unsupported for one-shot safety')
     # IDs must not be shadowed by another generated/custom section.
     require(text.count("'" + ident + "'") + text.count('"' + ident + '"') == 1 and
             text.count("'" + parent + "'") + text.count('"' + parent + '"') == 1,
@@ -168,17 +191,19 @@ def check_layout():
     run(['grub-script-check', str(CFG)])
 
 
-def read_env():
+def read_env(allow_failure=False):
     values = {}
     for line in run(['grub-editenv', str(ENV), 'list']).splitlines():
         key, sep, value = line.partition('=')
         require(sep and key not in values, 'malformed GRUB environment')
         values[key] = value
     allowed = {'saved_entry', 'next_entry', 'prev_saved_entry', 'recordfail',
-               'boot_success', 'boot_indeterminate', 'menu_auto_hide'}
+               'boot_success', 'boot_indeterminate', 'menu_auto_hide', 'initrdfail', 'prev_entry'}
     require(not (values.keys() - allowed), 'unreviewed GRUB environment variable')
-    require(not values.get('prev_saved_entry') and values.get('recordfail', '') in ('', '0'),
-            'previous saved entry or boot failure pending')
+    require(not values.get('prev_saved_entry'), 'previous saved entry pending')
+    require(not values.get('prev_entry') and values.get('initrdfail', '') in ('', '0'),
+            'initramfs retry pending; manual recovery required')
+    require(allow_failure or values.get('recordfail', '') in ('', '0'), 'boot failure pending')
     return values
 
 
@@ -200,6 +225,8 @@ def snapshot(release):
     boot_uuid = run(['grub-probe', '--target=fs_uuid', str(paths[0])]).strip()
     require(re.fullmatch(UUID, boot_uuid) and all(run(['grub-probe', '--target=fs_uuid', str(p)]).strip() == boot_uuid
                                                 for p in paths), 'boot artifacts not on one verified filesystem')
+    require(run(['grub-probe', '--target=fs_uuid', str(ENV)]).strip() == boot_uuid,
+            'boot artifacts and environment filesystem differ')
     entry['boot_uuid'] = boot_uuid
     entry['files'] = {str(p): digest(p) for p in paths}
     entry['release'] = release
