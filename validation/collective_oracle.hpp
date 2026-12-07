@@ -9,9 +9,10 @@
 namespace collective {
 constexpr std::size_t guard = 64;
 inline int input(unsigned rank, std::size_t index, unsigned iteration, unsigned epoch) {
-    // Each rank has a distinct value at every index; index/iteration/epoch vary.
-    const auto x = (index * 17U + (index >> 3) * 13U + iteration * 3U + epoch * 7U) % 31U;
-    return static_cast<int>(x) - 15 + static_cast<int>(rank) * 32;
+    // Rank-specific fingerprints over the payload; exact even in BF16.
+    // At most 16 ranks and |input| <= 8, so every partial sum is exact.
+    const auto x = (index * 17U + (index >> 3) * 13U + iteration * 3U + epoch * 7U + rank * 5U) % 17U;
+    return static_cast<int>(x) - 8;
 }
 inline int sum(unsigned ranks, std::size_t index, unsigned iteration, unsigned epoch) {
     int result = 0;
@@ -33,8 +34,8 @@ inline int output(const std::string &op, unsigned rank, unsigned ranks,
     throw std::invalid_argument("unknown collective");
 }
 inline int guard_value(unsigned rank, std::size_t i, bool source, unsigned iteration, unsigned epoch) {
-    return -(10000 + static_cast<int>(rank * 256 + i % guard) +
-             static_cast<int>(iteration * 3 + epoch * 7) + (source ? 0 : 4096));
+    return -(source ? 64 : 128) - static_cast<int>((rank * 7 + i % guard +
+             iteration * 3 + epoch * 7) % 32);
 }
-constexpr int poison = -32768;
+constexpr int poison = -256;
 }
