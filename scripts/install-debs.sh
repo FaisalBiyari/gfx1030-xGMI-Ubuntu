@@ -34,6 +34,8 @@ fi
 # Audit known boot sources before any package or boot mutation.
 [[ -f "$SCRIPT_DIR/gpu-p2p-detect.py" ]] || die 'ACS boot-source audit missing'
 python3 "$SCRIPT_DIR/gpu-p2p-detect.py" --check-clean || die 'ACS boot-source audit failed; restore stock baseline first'
+[[ -f "$SCRIPT_DIR/iommu_policy.py" ]] || die 'IOMMU policy audit missing'
+python3 "$SCRIPT_DIR/iommu_policy.py" --check-install || die 'IOMMU policy audit failed; review docs/IOMMU-QUALIFICATION.md'
 . /etc/os-release; [[ "${VERSION_ID:-}" == "26.04" ]] || die 'Ubuntu 26.04 required'
 command -v grub-editenv >/dev/null || die 'grub tools missing'
 if command -v mokutil >/dev/null && mokutil --sb-state 2>/dev/null | grep -qi 'enabled'; then
@@ -56,6 +58,8 @@ echo "[INFO] installing $KREL (${#DEBS[@]} packages)"
 
 # checksum gate if the release folder shipped SHA256SUMS
 if [[ -s "$DIR/SHA256SUMS" ]]; then (cd "$DIR" && sha256sum -c SHA256SUMS) || die 'deb checksum mismatch'; fi
+
+python3 "$SCRIPT_DIR/iommu_policy.py" --check-image "$IMAGE_DEB" || die 'target kernel IOMMU defaults are unqualified'
 
 dpkg -i "${DEBS[@]}" || die 'dpkg failed — no boot entry changes were made'
 depmod -a "$KREL" || die 'depmod failed'
