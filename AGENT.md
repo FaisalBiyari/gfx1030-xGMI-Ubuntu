@@ -79,18 +79,35 @@ addresses, or paths appear here.
 
 ## Validation method (how PASS is defined)
 
-1. Install via one-time GRUB boot (`grub-reboot`), permanent default untouched.
-2. Boot checks: `uname -r` = custom ABI; `dmesg` shows one
-   `XGMI: node N of M-node hive detected` line per die; `PSP load kdb failed`
-   count is zero; largest 64-bit prefetchable BAR >= 32 GiB per die.
-3. `rocm-smi --showtopo`: XGMI links, 1 hop, within each hive.
-4. Promotion only after PASS; then a full cold-boot cycle (host power cycle +
-   VM boot from default) must reproduce step 2 with the same results.
-5. Benchmarks or workloads must additionally validate *output correctness*
-   (greedy text smoke), not throughput alone — throughput metrics can look
-   excellent on corrupted models.
+1. Use the managed stock-policy trial and known-good fallback workflow in
+   `docs/GRUB-QUALIFICATION.md`; never use a metadata verdict to authorize
+   automatic permanent promotion.
+2. Prepare independent hardware expectations as documented in
+   `docs/HARDWARE-QUALIFICATION.md`. Run the kernel verifier as root
+   with `--expect`; 0 means metadata PASS only, 1 means FAIL and 2 means
+   INCOMPLETE. No universal hive size or BAR requirement applies.
+3. The P2P wrapper returns 1 for failed evidence or 2 with P2P=NOT_TESTED.
+   ROCm accessibility/topology and kernel logs are diagnostic, not
+   numerical correctness or physical routing tests.
+4. Independently qualify boot, storage, GPU, IOMMU, workload and fallback
+   gates, including cold/warm boot cycles. Promotion requires a reviewed
+   receipt tied to the observed trial and exact package bundle.
+5. Actual peer-memory and collective/workload validation belong to
+   Corrections 12 and 13; do not infer correctness from throughput.
 
 ## Known issues and open questions
+
+- Correction 11 (unreleased): the shared read-only hardware verifier
+  compares exact release/package/config/module evidence, PCI identity,
+  assigned BARs, VRAM, KFD mapping and registered XGMI hive membership
+  against explicit expectations. It repeats inventory samples and reports
+  missing evidence, known faults and policy failures without treating
+  topology as proof of a working peer transfer. Both checked-in example
+  profiles are illustrative and regression-tested. GitHub Actions run
+  47893216940 completed the six synthetic suites (103 tests total, 26
+  hardware tests), including profile tests. Full patched-kernel build,
+  real sysfs/driver integration and physical qualification remain pending.
+  See `docs/HARDWARE-QUALIFICATION.md`; numerical P2P is NOT_TESTED.
 
 - Correction 10 (unreleased): the historical v07 filename is an inert
   retirement notice; its original implementation remains in Git history.
@@ -197,8 +214,8 @@ addresses, or paths appear here.
   patch remains a stopgap, not a general placement rewrite. It can reserve
   more MMIO than necessary; optional/hotplug sizing and real exhaustion
   behavior require qualification. See `docs/PCI-QUALIFICATION.md`.
-- `verify-kernel.sh` BAR check uses lspci text parsing; exotic locales or
-  busybox-ish `lspci` builds may need adjustment.
+- Hardware verifier BAR checks use PCI sysfs resource rows, not lspci
+  text; actual Ubuntu 26.04 sysfs compatibility still needs physical testing.
 - Custom ABIs are deliberately `apt-mark hold`-ed: security updates to the
   Ubuntu base are NOT auto-applied; re-cut a release on each base bump that
   matters.
@@ -239,7 +256,7 @@ addresses, or paths appear here.
   attribution but changes semantics to an explicit, guarded opt-in. Its
   context was checked against upstream Linux v7.0; exact Ubuntu source
   applicability and compilation still require validation.
-- Four-gate P2P verification methodology: same reference project's
+- Historical four-gate P2P diagnostic methodology: same reference project's
   `pcie_p2p` knowledge base; implementation here is independent. Its
   `CONFIG_PCIE_P2P_LINK` claim was verified against Linux 7.0.0 and current
   upstream: the symbol does not exist; it is not used here.
