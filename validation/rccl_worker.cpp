@@ -130,8 +130,6 @@ template <typename T> struct Rank {
     }
     void destroy() {
         HIP(hipSetDevice(device));
-        NCCL(ncclCommDestroy(comm));
-        comm=nullptr;
         HIP(hipStreamDestroy(stream));
         HIP(hipFree(src));
         HIP(hipFree(dst));
@@ -187,8 +185,11 @@ template <typename T> static void run(const std::vector<Device> &ds, const std::
                 for (auto &r:states) checks+=r.verify(true,op,ranks,n,it,ep);
             }
             for (auto &r:states) {
-                r.destroy();
+                HIP(hipSetDevice(r.device));
+                NCCL(ncclCommDestroy(r.comm));
                 comms[r.rank]=nullptr;
+                r.comm=nullptr;
+                r.destroy();
             }
         } catch (...) {
             // Abort is best effort; the supervisor bounds a stuck process.
@@ -224,6 +225,7 @@ int main(int argc,char **argv) {
                 throw std::runtime_error("unavailable or duplicate approved rank");
             selected.push_back(*found);
         }
+        if (it<selected.size()) throw std::runtime_error("iterations must cover every broadcast root");
         if (dtype=="int32") run<std::int32_t>(selected,op,dtype,ncclInt32,n,it,ep);
         else if (dtype=="float32") run<float>(selected,op,dtype,ncclFloat32,n,it,ep);
         else throw std::runtime_error("invalid dtype");
