@@ -7,7 +7,7 @@
 #   GATE 2 topology   : classify each GPU pair's path (shared switch / root
 #                       ports / separate root buses)
 #   GATE 3 firmware/  : full-BAR aperture; no ACS redirect blocking shared
-#          access     bridges (configure-gpu-p2p.sh fixes this layer)
+#          access     bridges (optional read-only ACS qualification plan)
 #   GATE 4 runtime    : driver params live, KFD exposes peer links,
 #          ROCm reports the accessibility matrix
 #
@@ -95,19 +95,16 @@ for g in "${GPUS[@]}"; do
   if (( ${maxgib:-0} >= MIN_BAR_GIB )); then rec PASS bar "$g aperture ${maxgib} GiB"
   else rec FAIL bar "$g aperture ${maxgib:-0} GiB (< $MIN_BAR_GIB) — ReBAR/BIOS; peer access needs full VRAM visible"; barfail=1; fi
 done
-# 3b ACS on shared GPU bridges
-CMDLINE=$(tr '\0' ' ' < /proc/cmdline)
-if [[ "$CMDLINE" == *disable_acs_redir=* ]]; then
-  rec PASS acs "pci=disable_acs_redir active on this boot"
-else
-  # only WARN if a bridge could be blocking: >=2 GPUs under one eligible bridge
-  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-  if [[ -f "$here/configure-gpu-p2p.sh" ]] \
-     && bash "$here/configure-gpu-p2p.sh" --report 2>/dev/null | grep -q 'ACS_TARGET_COUNT=[1-9]'; then
-    rec FAIL acs "GPU-sharing bridges have ACS redirect active — run: sudo scripts/configure-gpu-p2p.sh"
+# 3b ACS is optional; never infer safety from a kernel parameter.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if grep -Eq '(^|[ ,])((pci=)?(disable_acs_redir|config_acs)=|pcie_acs_override)' /proc/cmdline; then
+  if [[ -n "${ACS_PLAN:-}" ]] && bash "$here/configure-gpu-p2p.sh" --verify-plan "$ACS_PLAN"; then
+    rec WARN acs "trial plan verified; isolation and actual peer transfers still untested"
   else
-    rec PASS acs "no GPU-sharing ACS-blocking bridge in this topology"
+    rec FAIL acs "active override lacks a verified trial plan (ACS_PLAN=path)"
   fi
+else
+  rec WARN acs "stock ACS policy; reachability must be tested independently"
 fi
 
 # ---------------------------------------------------------------- GATE 4 ----
