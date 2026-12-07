@@ -121,7 +121,8 @@ Do not manually bypass a failed or incomplete gate.
 Run the synthetic verifier tests on a disposable test system:
 
 ```bash
-bash -n scripts/verify-kernel.sh scripts/verify-p2p.sh
+bash -n scripts/verify-kernel.sh
+bash -n scripts/verify-p2p.sh
 python3 -m py_compile scripts/hardware_verify.py tests/test-hardware-verify.py
 python3 tests/test-hardware-verify.py
 ```
@@ -137,5 +138,7 @@ devices, and relevant native and KVM passthrough configurations. Compare
 cold and warm boots, verify missing or changed inventory fails closed,
 and retain actual configuration and logs. Record unavailable hardware
 as NOT TESTED. Actual revised kernel and platform qualification is pending;
-numerical peer tests belong to Correction 12 and collective/workload tests
-to Correction 13.
+the separate [numerical peer-transfer validator](NUMERICAL-P2P-QUALIFICATION.md)
+(Correction 12) provides an additional data-integrity gate, and
+collective/workload tests belong to Correction 13. Neither metadata nor
+numerical PASS substitutes for physical qualification.
