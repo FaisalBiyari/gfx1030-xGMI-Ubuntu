@@ -1,6 +1,23 @@
 # Changelog
 
 ## Unreleased
+- Correction 12: add a separate HIP raw peer-memory numerical worker
+  and bounded directed-pair runner. Check deterministic changing payloads
+  and source/destination guard regions before and after each transfer;
+  exercise SM reads/writes, peer copies with SDMA requested on/off,
+  explicit host-staged controls and bidirectional submissions.
+- Require exact development release, PCI and HIP identity evidence,
+  explicit test/skip pair classification, finite timing and complete
+  checked-word counts. Stop on failed cases, malformed evidence, timeouts
+  or sampled identity changes; skipped pairs or missing bidirectional
+  coverage cannot produce a full numerical PASS. Write exclusive private
+  evidence reports. Physical route and actual copy engine remain UNVERIFIED.
+- Add the numerical qualification guide, example plan and host-only
+  regression tests. Run 47908361957 passed 119 Python methods and the
+  compiled C++ pattern regression. Compile-only run 47910139798 built and
+  linked the gfx1030 worker using Ubuntu 26.04 distribution HIP 7.1 and
+  Clang 21.1.8. Real GPU execution, SDMA and physical routing, patched
+  kernel build/boot and workload qualification remain release gates.
 - Correction 11: replace heuristic kernel and P2P verdicts with shared
   read-only explicit-inventory evidence checks. Validate exact running
   release, package/config/module metadata, PCI identity, assigned BAR
