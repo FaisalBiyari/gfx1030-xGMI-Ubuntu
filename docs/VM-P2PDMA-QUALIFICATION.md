@@ -105,7 +105,8 @@ referenced PCI device objects, not reusable BDFs. Check the kernel log
 for "VM pair bound:" for each intended pair and absence of
 "VM pair policy rejected". These messages do not prove correct DMA.
 The native-host legacy force option is not a substitute in a detected
-guest; further hardening of that option is Correction 4.
+guest; see [native P2PDMA qualification](BARE-P2PDMA-QUALIFICATION.md)
+for the hardened native-only policy introduced by Correction 4.
 
 ## Source and build gates
 
