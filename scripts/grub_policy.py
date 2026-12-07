@@ -70,8 +70,18 @@ def parse_entry(text, release):
     current = None
     entries = []
     ids = set()
+    gfxmode = False
     for raw in linux.splitlines():
         line = raw.strip()
+        if gfxmode:
+            if line == '}':
+                gfxmode = False
+            else:
+                require(not line.startswith(('menuentry ', 'submenu ', 'function ')), 'unexpected gfxmode body')
+            continue
+        if line == 'function gfxmode {' and not ids and current is None and submenu is None:
+            gfxmode = True
+            continue
         if line.startswith(('menuentry ', 'submenu ')):
             tokens = shlex.split(line, comments=False)
             require(tokens[-1] == '{', 'unsupported GRUB declaration')
@@ -96,7 +106,7 @@ def parse_entry(text, release):
                 submenu = None
         elif current is not None:
             current[2].append(raw)
-    require(current is None and submenu is None, 'unterminated GRUB entry')
+    require(current is None and submenu is None and not gfxmode, 'unterminated GRUB entry')
     matches = []
     for parent, ident, body in entries:
         match = re.fullmatch(r'gnulinux-' + re.escape(release) + r'-advanced-(' + UUID + ')', ident)
@@ -104,6 +114,10 @@ def parse_entry(text, release):
             matches.append((parent, ident, body))
     require(len(matches) == 1, 'expected one stable advanced normal GRUB entry for ' + release)
     parent, ident, body = matches[0]
+    # IDs must not be shadowed by another generated/custom section.
+    require(text.count("'" + ident + "'") + text.count('"' + ident + '"') == 1 and
+            text.count("'" + parent + "'") + text.count('"' + parent + '"') == 1,
+            'ambiguous GRUB identifiers outside Linux section')
     commands = [shlex.split(l.strip(), comments=False) for l in body
                 if re.match(r'^\s*(linux(?:efi|16)?|initrd(?:efi|16)?)\s', l)]
     require(len(commands) == 2 and commands[0][0] == 'linux' and commands[1][0] == 'initrd',
@@ -163,7 +177,8 @@ def read_env():
     allowed = {'saved_entry', 'next_entry', 'prev_saved_entry', 'recordfail',
                'boot_success', 'boot_indeterminate', 'menu_auto_hide'}
     require(not (values.keys() - allowed), 'unreviewed GRUB environment variable')
-    require(not values.get('prev_saved_entry'), 'previous saved entry pending')
+    require(not values.get('prev_saved_entry') and values.get('recordfail', '') in ('', '0'),
+            'previous saved entry or boot failure pending')
     return values
 
 
@@ -182,6 +197,10 @@ def snapshot(release):
         matched = [p for p in candidates if p.is_file() and relative(p) == extra]
         require(len(matched) == 1 and matched[0] not in paths, 'unqualified early initrd')
         paths.append(matched[0])
+    boot_uuid = run(['grub-probe', '--target=fs_uuid', str(paths[0])]).strip()
+    require(re.fullmatch(UUID, boot_uuid) and all(run(['grub-probe', '--target=fs_uuid', str(p)]).strip() == boot_uuid
+                                                for p in paths), 'boot artifacts not on one verified filesystem')
+    entry['boot_uuid'] = boot_uuid
     entry['files'] = {str(p): digest(p) for p in paths}
     entry['release'] = release
     return entry
