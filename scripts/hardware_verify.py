@@ -311,6 +311,9 @@ def verify_config(root, release):
     from iommu_policy import check_config
     boot = read(root / 'boot' / ('config-' + release))
     check_config(boot)
+    signatures = re.findall(r'^CONFIG_VERSION_SIGNATURE=(.*)$', boot, re.M)
+    require(len(signatures) == 1 and json.loads(signatures[0]) ==
+            read(root / 'proc/version_signature'), 'running and configured version signatures differ')
     entries = re.findall(r'^CONFIG_(\w+)=', boot, re.M)
     require(len(set(entries)) == len(entries), 'duplicate config symbol')
     live = root / 'proc/config.gz'
@@ -325,6 +328,7 @@ def verify_config(root, release):
                 'CONFIG_PCI_P2PDMA', 'CONFIG_DEVICE_PRIVATE', 'CONFIG_ZONE_DEVICE'):
         require(re.search(r'^' + key + r'=y$', boot, re.M), 'missing config symbol: ' + key)
     require(re.search(r'^CONFIG_DRM_AMDGPU=m$', boot, re.M), 'expected packaged AMDGPU module')
+    return 'installed config matches live config' if optional(live) else 'installed config only; live config not exposed'
 
 
 class Report:
@@ -404,8 +408,13 @@ def main(argv=None, root=Path('/')):
                                   ('IOMMU audit', 'iommu_policy.py', '--report')):
         # Nonzero is a policy refusal, not a silently missing check.
         try:
-            print(run(['/usr/bin/python3', str(HERE / script), option]).strip())
-            report.emit('PASS', label, 'audit returned success; not isolation proof')
+            output = run(['/usr/bin/python3', str(HERE / script), option]).strip()
+            print(output)
+            if label == 'IOMMU audit' and (not re.search(r'^IOMMU_PROFILE=(?:native-candidate|guest) ', output, re.M)
+                                          or 'T2_NVME=NOT_VISIBLE' in output):
+                report.emit('INCOMPLETE', label, 'platform or expected storage evidence unavailable')
+            else:
+                report.emit('PASS', label, 'audit returned success; not isolation proof')
         except subprocess.CalledProcessError as exc:
             report.emit('FAIL', label, exc.stderr or exc.stdout or str(exc))
         except (OSError, subprocess.SubprocessError) as exc:
@@ -421,6 +430,14 @@ def main(argv=None, root=Path('/')):
             return 'plan verified; not isolation proof'
         return 'no explicit override detected; actual routing untested'
     report.check('ACS option/plan', acs)
+    def experimental():
+        from iommu_policy import LOCAL, normalize
+        active = LOCAL.search(normalize(read(root / 'proc/cmdline')))
+        power = root / 'sys/module/amdgpu/parameters/v620_min_powercap_120w'
+        if active or (optional(power) and read(power) != '0'):
+            raise FileNotFoundError('experimental boot or power option requires separate qualification')
+        return 'no known local experimental P2PDMA/power option detected'
+    report.check('experimental policy', experimental)
     devices, nodes = {}, {}
     def collect():
         devices.update(inventory(root))
