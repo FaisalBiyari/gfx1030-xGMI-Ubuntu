@@ -73,6 +73,11 @@
 # endorsement. Source-drift checks intentionally abort rather than guess.
 # =============================================================================
 
+# Archived implementation retained for historical source provenance only.
+# Do not invoke the old automated ACS/GRUB/reboot workflow.
+printf '%s\n' 'Historical v07 installer disabled: use scripts/build-kernel.sh and the current qualification guides.' >&2
+exit 2
+
 bash -s -- "$@" <<'MACPRO2019LOCALAI_INSTALLER'
 set -Eeuo pipefail
 export LC_ALL=C
