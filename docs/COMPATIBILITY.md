@@ -114,8 +114,9 @@ sudo ./scripts/verify-p2p.sh --expect /path/to/local-expectations.json
 
 The kernel verifier returns 0 for a metadata PASS, 1 for FAIL, and 2 for
 INCOMPLETE (including discovery without expectations). The peer verifier
-returns 1 on failed metadata checks or 2 for NOT_TESTED; no numerical
-peer transfer is implemented yet. The historical `--strict` flag is a
+returns 1 on failed metadata checks or 2 for NOT_TESTED; it does not
+execute numerical peer transfers. Use the separate [numerical qualification
+procedure](NUMERICAL-P2P-QUALIFICATION.md) after hardware/isolation review. The historical `--strict` flag is a
 compatibility no-op. No metadata result proves peer DMA, physical
 isolation, workload correctness or eligibility for permanent promotion.
 
@@ -139,6 +140,10 @@ and the required physical isolation and data-integrity evidence.
 P2P depends on multiple layers beyond the kernel patches. The current
 `scripts/verify-p2p.sh` reports metadata and topology only; actual peer
 transfers and runtime behavior need independent numerical validation.
+The separate HIP runner exercises approved directed GPU pairs with SM
+reads/writes, peer-copy controls and explicit host-staged references.
+Its numerical verdict does not prove physical DMA routing or actual
+SDMA execution; both require independent evidence.
 
 - Kernel config (`HSA_AMD_P2P`, `PCI_P2PDMA`, …) — Ubuntu generic ships these
   enabled; the verifier confirms rather than assumes.
@@ -154,20 +159,13 @@ transfers and runtime behavior need independent numerical validation.
   pairs. Accessibility is not evidence of numerical correctness or direct
   routing, and a partial pair matrix may be legitimate.
 
-**Required launch environment for PCIe-only pairs (RDNA2):**
-
-```bash
-export HSA_FORCE_FINE_GRAIN_PCIE=1   # HIP/RCCL otherwise use host-staged copies
-                                     # (~13 GB/s instead of ~25 GB/s) even when
-                                     # P2P is provisioned
-```
-
-XGMI hive members (Duo cards on this kernel) do not need it: fabric links are
-fine-grained by design.
-
-Gotcha: a pre-gfx1030 AMD GPU (Tonga/Polaris/Vega class) present in the host
-makes KFD registration fail for the whole machine under ROCm 7.x
-(`Failed to map remapped mmio page`). Remove such cards from ROCm 7 hosts.
+Historical RDNA2 qualification used `HSA_FORCE_FINE_GRAIN_PCIE=1` for
+PCIe-only pairs. Its effect depends on ROCm version, GPU and platform.
+Record the setting and compare approved configurations independently;
+neither this setting nor bandwidth proves a direct copy path.
+Mixed-architecture GPU inventories can also encounter KFD registration
+problems; the numerical runner deliberately requires all visible AMD
+display GPUs to match an independently reviewed gfx1030 inventory.
 
 ## Kernel management
 
