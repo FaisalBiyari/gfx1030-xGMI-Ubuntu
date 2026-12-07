@@ -73,7 +73,9 @@ banner 'PREFLIGHT'
 for t in sudo apt-get dpkg-deb dpkg-parsechangelog fakeroot git curl python3 rsync bc bison flex; do
   command -v "$t" >/dev/null || die "missing tool: $t"
 done
+python3 "$HERE/package_integrity.py" names --abi "$CUSTOM_ABI_NUM" >/dev/null || die 'invalid development ABI'
 mkdir -p "$WORK/out" "$WORK/src"
+[[ -z "$(find "$WORK/out" -mindepth 1 -print -quit)" ]] || die 'output directory not empty; use a fresh workspace'
 WORK=$(realpath "$WORK"); OUT="$WORK/out"
 [[ "$WORK" != *' '* ]] || die 'workspace path must not contain spaces'
 FREE_KIB=$(df -Pk "$WORK" | awk 'NR==2{print $4}')
@@ -240,13 +242,6 @@ cmp -s "$P2P_STAGE/drivers/pci/p2pdma.c" "$SRC/drivers/pci/p2pdma.c" ||
 rm -rf -- "$P2P_STAGE"
 ok 'P2PDMA patches staged, applied and verified (local exceptions default off)'
 
-# ------------------------------------------ archive-only dep stripping -----
-# linux-modules for a CUSTOM ABI would otherwise depend on
-# linux-main-modules-{zfs,v4l2loopback}-<custom-abi> companion packages that
-# only exist for stock Canonical ABIs. v07 stripped these at install; the
-# pinned builder now strips them at build (control rewrite), matching the
-# v1.1.0 release semantics for all future ABIs.
-
 # --------------------------------------------------- custom ABI version -----
 banner "ABI -> $KREL"
 CHANGELOG='debian.master/changelog'
@@ -332,18 +327,25 @@ ok 'packages built'
 
 # ------------------------------------------------------------- output -------
 banner 'COLLECT'
-shopt -s nullglob
+# Reject stale outputs and ambiguous candidates rather than choose the first.
+[[ -z "$(find "$OUT" -mindepth 1 -print -quit)" ]] || die 'output directory not empty; use a fresh workspace'
+NAMES=$(python3 "$HERE/package_integrity.py" names --abi "$CUSTOM_ABI_NUM") || die 'invalid target ABI'
+mapfile -t EXPECTED_DEBS <<< "$NAMES"
+(( ${#EXPECTED_DEBS[@]} == 5 )) || die 'unexpected bundle specification'
 found=0
-for want in "linux-headers-$HDRBASE" "linux-headers-$KREL" "linux-modules-$KREL" \
-            "linux-image-unsigned-$KREL" "linux-lib-rust-$KREL"; do
-  deb=$(find "$WORK/src" -maxdepth 2 -name "${want}_*.deb" | head -1)
-  [[ -n "$deb" ]] || die "missing package: $want"
-  if [[ "$want" == "linux-image-unsigned-$KREL" ]]; then
-    IOMMU_BUILD_POLICY=$(python3 "$HERE/iommu_policy.py" --check-image "$deb") ||
-      die 'built image IOMMU defaults are unqualified; do not distribute this build'
-    info "$IOMMU_BUILD_POLICY"
-  fi
-  cp -f "$deb" "$OUT/"; found=$((found+1))
+for name in "${EXPECTED_DEBS[@]}"; do
+  mapfile -d '' -t candidates < <(find "$WORK/src" -maxdepth 2 -type f -name "$name" -print0)
+  (( ${#candidates[@]} == 1 )) || die "expected exactly one candidate: $name"
+  cp -- "${candidates[0]}" "$OUT/$name"
+  found=$((found+1))
+done
+for deb in "$OUT"/linux-modules-*.deb; do
+  python3 "$HERE/package_integrity.py" repack-modules --abi "$CUSTOM_ABI_NUM" --package "$deb" ||
+    die 'modules dependency validation/repack failed'
+done
+for deb in "$OUT"/linux-image-unsigned-*.deb; do
+  IOMMU_BUILD_POLICY=$(python3 "$HERE/iommu_policy.py" --check-image "$deb") ||
+    die 'built image IOMMU defaults are unqualified'
 done
 # provenance diff (suite patch regenerated if working pristine copy exists)
 if [[ -d "$WORK/pristine" ]]; then
@@ -352,37 +354,15 @@ if [[ -d "$WORK/pristine" ]]; then
         | sed "s|$WORK/pristine/||;s|^+++ .*$|+++ $f|;s|^--- .*$|--- $f|"
     done ) > "$OUT/all-patches-vs-pristine.diff" || true
 fi
-banner 'custom-ABI dep strip (stock-only linux-main-modules companions)'
-OUT="$OUT" python3 - <<'STRIP_PY'
-import subprocess, glob, os, shutil
-from pathlib import Path
-for deb in glob.glob(os.environ["OUT"] + "/linux-modules-*.deb"):
-    root = deb + ".root"
-    subprocess.run(["dpkg-deb", "-R", deb, root], check=True)
-    ctl = Path(root, "DEBIAN/control"); s = ctl.read_text()
-    if "main-modules" not in s:
-        shutil.rmtree(root); print("STRIP: nothing to do in", os.path.basename(deb)); continue
-    outl = []
-    for line in s.splitlines():
-        if line.startswith("Depends:"):
-            keep = [d.strip() for d in line[len("Depends:"):].split(",") if "main-modules" not in d]
-            if keep: outl.append("Depends: " + ", ".join(keep))
-        else:
-            outl.append(line)
-    ctl.write_text("\n".join(outl) + "\n")
-    subprocess.run(["dpkg-deb", "-b", root, deb], check=True)
-    shutil.rmtree(root)
-    print("STRIPPED", os.path.basename(deb))
-STRIP_PY
-ok 'deps stripped for custom ABI'
-
-( cd "$OUT" && sha256sum ./*.deb > SHA256SUMS )
+MANIFEST_RESULT=$(python3 "$HERE/package_integrity.py" seal --abi "$CUSTOM_ABI_NUM" --directory "$OUT") || die 'package bundle validation failed'
+info "$MANIFEST_RESULT"
 {
-  echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"
+  echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"; echo "$MANIFEST_RESULT"
   echo "iommu_policy=$IOMMU_BUILD_POLICY"; echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
   echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
   echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=experimental_opt_in_default_off"; echo "p2pdma_vm_guest=explicit_boot_bound_pairs"; echo "p2pdma_bare_force=explicit_native_gpu_pairs"
 } > "$OUT/MANIFEST.txt"
 ok "$found debs + SHA256SUMS + MANIFEST.txt in $OUT"
 echo; echo "DONE. Install on the same-class machine:"
-echo "  sudo ./install-debs.sh $OUT"
+echo "  Review the bundle and independently approve the manifest digest before installation."
+echo "  See docs/PACKAGE-QUALIFICATION.md."
