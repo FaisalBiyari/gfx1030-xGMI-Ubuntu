@@ -1,0 +1,39 @@
+name: HIP worker compile qualification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/hip-compile.yml'
+      - 'validation/p2p_hip.cpp'
+      - 'validation/p2p_pattern.hpp'
+permissions:
+  contents: read
+jobs:
+  hip-compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile gfx1030 worker with Ubuntu 26.04 distribution HIP
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git rev-parse HEAD
+          git hash-object validation/p2p_hip.cpp validation/p2p_pattern.hpp
+          image=ubuntu:resolute-20261105.1
+          docker pull "$image"
+          docker image inspect --format '{{index .RepoDigests 0}}' "$image"
+          docker run --rm --security-opt=no-new-privileges --mount "type=bind,src=$PWD/validation,dst=/source,readonly" "$image" bash -ec '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends hipcc=7.1.1+dfsg-0ubuntu1
+            dpkg-query -W hipcc libamdhip64-dev clang-21 rocm-device-libs-21
+            hipcc --version
+            HIP_PLATFORM=amd hipcc -std=c++17 -O2 --offload-arch=gfx1030 -x hip /source/p2p_hip.cpp -o /tmp/p2p-hip
+            test -s /tmp/p2p-hip
+            file /tmp/p2p-hip
+            sha256sum /tmp/p2p-hip
+            echo "HIP_COMPILE=PASS; GPU_EXECUTION=NOT_TESTED"
+          '
