@@ -5,10 +5,23 @@
 | Component | Requirement |
 |---|---|
 | OS | Ubuntu 26.04 LTS (resolute), amd64 |
-| GPU (hive features) | AMD Navi 21 / gfx1030: Radeon Pro W6800X, W6900X, W6800, W6900; RX 6800/6900 class (GC IP 10.3.0) |
+| GPU (development hive candidates) | Apple MPX W6800X / W6800X Duo (1002:73ab) and W6900X (1002:73a2), subsystem vendor 106b, active fabric; see [qualification plan](XGMI-QUALIFICATION.md) |
 | GPU (PCI fixes) | any PCI device; largest effect on large-BAR GPUs behind PCIe switches |
 | Secure Boot | must be disabled (kernel is unsigned) |
 | Validated platforms | Mac Pro 2019 (bare metal), Ubuntu 26.04 guests under Proxmox VFIO |
+
+## XGMI vs. PCIe-only hardware
+
+Non-MPX Navi 21 GPUs, including V620 and RX 6800/6900, are not XGMI
+candidates under the revised development patch. PCIe P2P is a separate
+feature and must be validated on its own. W6900X and independent hives
+remain unqualified on the revised implementation. Full VFIO passthrough
+can qualify; SR-IOV virtual functions cannot use this custom XGMI path.
+
+The existing general kernel verifier still assumes a four-node hive and
+32 GiB aperture by default. Do not use its verdict as qualification for
+standalone, PCIe-only or independent-hive configurations; its hardware-aware
+replacement is a separate release-readiness correction.
 
 ## Virtualization notes
 

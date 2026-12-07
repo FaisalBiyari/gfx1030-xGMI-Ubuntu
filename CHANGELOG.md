@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- Correction 1: restrict Navi 21 XGMI discovery to Apple MPX candidates,
+  validate active fabric geometry and local VRAM, reject inconsistent or
+  duplicate hive membership, and require actual shared hive registration.
+- Refresh IFLB patch SHA256 and verify exact forward/reverse application.
+- Add mock-register C regression tests and a physical qualification plan.
+  The v1.3.0 release binaries are unchanged; compile and hardware gates remain pending.
+
 ## v1.3.0 (2026-11-27)
 - ABI 4344 (`7.0.0-4344-generic`), builder `CUSTOM_ABI_NUM` now env-overridable.
 - NEW: `patches/suite/p2pdma-bare-force.patch` — `p2pdma_force_host_bridge` boot flag

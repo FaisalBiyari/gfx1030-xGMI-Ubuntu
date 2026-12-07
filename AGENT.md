@@ -88,6 +88,14 @@ addresses, or paths appear here.
 
 ## Known issues and open questions
 
+- Correction 1 (unreleased): the IFLB patch now limits candidates to Apple
+  Navi 21 MPX IDs 73ab/73a2 with subsystem vendor 106b, excludes SR-IOV VFs,
+  and checks active register geometry and membership. Use a fresh pinned
+  source tree; builder rejects the previous IFLB patch or partial application.
+  Mock tests are in `tests/test-iflb.py`; full build and hardware gates in
+  `docs/XGMI-QUALIFICATION.md` are pending. Historical v07 embeds the old
+  implementation and is not a supported new-build path.
+
 - The V620 powercap floor is compile- and boot-validated but not
   hardware-validated on V620 silicon within this project's test scope; the
   change is inert on every other board (exact 4-tuple PCI match).

@@ -2,23 +2,37 @@
 
 ## 1. XGMI hive for Sienna Cichlid (IFLB)
 
-Dual-die Navi 21 cards (Radeon Pro W6800X/W6900X Duo) expose each die as a
-separate PCI function interconnected by Infinity Fabric. Mainline amdgpu
-enables hive logic only for datacenter parts, so on the stock kernel each die
-operates in isolation: no peer access and no fabric links reported.
+The development patch is intentionally narrower than v1.3.0. Apple MPX
+Navi 21 GPUs may expose an Infinity Fabric connection between dies or modules.
+The driver must not infer a fabric solely from GC IP 10.3.0.
 
-Two files restore the path for GC IP 10.3.0:
+- `gmc_v10_0.c`: eligibility requires Sienna Cichlid, GC IP 10.3.0,
+  AMD vendor 1002, Apple subsystem vendor 106b, PCI device 73ab
+  (W6800X/W6800X Duo) or 73a2 (W6900X), and no SR-IOV VF.
+- `gfxhub_v2_1.c`: reads the LFB control, segment-size and framebuffer
+  base/top registers. PF_MAX_REGION=0 clears the custom support flag and
+  leaves ordinary VRAM placement unchanged. Otherwise require 2–4 nodes,
+  node ID < node count, a nonzero segment, readable registers, a PSP IP block,
+  and an aperture large enough for all reported segments. The top register
+  describes the inclusive final 16 MiB block. Invalid active geometry
+  returns EINVAL before memory placement.
+- GMC initialization validates the actual local VRAM size against the
+  segment and checks the aperture against the MC address limit.
+- `amdgpu_xgmi.c`: rejects duplicate physical or firmware node IDs,
+  inconsistent segment/count values, and excess membership before adding
+  a Navi 21 node to a hive. For Navi 21 peer access, matching firmware hive
+  IDs alone are insufficient: devices must share the registered hive object.
 
-- `drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c` — sets `adev->gmc.xgmi.supported`
-  when `amdgpu_ip_version(adev, GC_HWIP, 0) == IP_VERSION(10, 3, 0)`.
-- `drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c` — populates `fb_start`/`fb_end`
-  in the VMhub (the framebuffer aperture used for peer addressing) and
-  restores `gfxhub_v2_1_get_xgmi_info()`, which reads
-  `GCMC_VM_XGMI_LFB_CNTL` to determine node id, hive size and link segment size.
+A discovery log indicates register geometry, not successful peer traffic.
+Firmware hive identity and full membership must be confirmed independently.
+Multiple independent hives must never be treated as one global hive.
+Full-device VFIO passthrough remains eligible if the guest sees the required
+PCI identity and the complete physical hive. No special handling is enabled
+for V620, standard W6800, RX 6800/6900, or other non-MPX cards by this patch.
 
-Result: all dies enumerate into one hive
-(`XGMI: node 0 of 4-node hive detected`, one line per die), which is the
-foundation ROCm peer access and tensor-parallel runtimes use.
+These changes have mock-register regression coverage, not yet a completed
+Ubuntu kernel compile or physical hardware qualification. See
+[XGMI-QUALIFICATION.md](XGMI-QUALIFICATION.md).
 
 ## 2. 32 GiB Resizable BAR behind PCIe switches
 
