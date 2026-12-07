@@ -37,7 +37,8 @@ marker = '/* Local VM exception: explicit, boot-bound GPU pairs, never a topolog
 helper = marker + extract(vm, marker, 'static unsigned long map_types_idx(')
 bare_marker = '/* Native exception: explicit GPU identities and edges, not a global bypass. */\n'
 bare_helper = bare_marker + extract(bare, bare_marker, 'static unsigned long map_types_idx(')
-gate = 'map_through_host_bridge:\n' + extract(bare, 'map_through_host_bridge:\n', '\t\t\treturn map_type;\n') + '\t\t\treturn map_type;\n'
+gate_start = '\tif (!cpu_supports_p2pdma() &&\n'
+gate = gate_start + extract(bare, gate_start, '\t\t\treturn map_type;\n') + '\t\t\treturn map_type;\n'
 cache = '\t/* Re-evaluate bound pairs rather than consuming stale BDF cache entries. */\n'
 cache += extract(bare, cache, '\n\trcu_read_lock();')
 assert 'p2pdma_vm_pair_allowed(provider, client)' in gate
@@ -49,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp)
     (tmp / 'vm-helper.c').write_text(helper)
     (tmp / 'bare-helper.c').write_text(bare_helper)
-    (tmp / 'vm-gate.c').write_text(gate.split('\n', 1)[1] + '\t\treturn PCI_P2PDMA_MAP_NOT_SUPPORTED;\n\t}\n\treturn map_type;\n')
+    (tmp / 'vm-gate.c').write_text(gate + '\t\treturn PCI_P2PDMA_MAP_NOT_SUPPORTED;\n\t}\n\treturn map_type;\n')
     (tmp / 'vm-cache.c').write_text(cache)
     exe = tmp / 'test'
     subprocess.run([os.environ.get('CC', 'cc'), '-std=c11', '-Wall', '-Wextra', '-Werror',
