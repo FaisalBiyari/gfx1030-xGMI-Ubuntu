@@ -17,12 +17,17 @@ Resizable BAR. This kernel restores both:
 
 ## Installation
 
-**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation and VM P2PDMA policy changes.
+**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation and guest/native P2PDMA policy changes.
 Existing v1.3.0 binaries are unchanged and do not contain these changes.
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
 the [XGMI](docs/XGMI-QUALIFICATION.md), [PCI](docs/PCI-QUALIFICATION.md) and
-[VM P2PDMA](docs/VM-P2PDMA-QUALIFICATION.md) qualification plans.
+[VM P2PDMA](docs/VM-P2PDMA-QUALIFICATION.md) and
+[native P2PDMA](docs/BARE-P2PDMA-QUALIFICATION.md) qualification plans.
+
+The development native override now requires an explicit `p2pdma_force_host_bridge=1`
+plus exact GPU identities and approved pair edges; the old flag alone does
+not enable it. See the native qualification guide before migrating.
 
 For guest development tests, use a controlled one-time trial boot with a
 recovery console and skip existing ACS configuration (`--no-p2p`). This
@@ -89,6 +94,7 @@ bash patches/suite/MacPro2019LocalAI-AllInOne-v07.sh --acs-report   # read-only 
 - `docs/TECHNICAL.md` — what the patches change and why
 - `docs/COMPATIBILITY.md` — supported hardware, VM notes, health checks
 - `docs/VM-P2PDMA-QUALIFICATION.md` — explicit guest-pair policy and host/guest qualification
+- `docs/BARE-P2PDMA-QUALIFICATION.md` — explicit native-pair policy, migration and qualification
 - `AGENT.md` — build environment notes, references, known issues
 - `CHANGELOG.md` — release baselines
 
