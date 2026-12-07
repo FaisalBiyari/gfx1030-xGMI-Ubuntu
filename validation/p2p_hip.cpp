@@ -93,20 +93,22 @@ static void enable(int src, int dst) {
 }
 
 struct Transfer {
-    int src, dst;
+    int src, dst, executor;
     std::size_t n, total;
     word *source = nullptr, *target = nullptr, *staging = nullptr;
     hipStream_t stream = nullptr;
     std::vector<word> host;
 
-    Transfer(int a, int b, std::size_t words, bool staged)
-        : src(a), dst(b), n(words), total(words + 2 * p2p::guard_words), host(total) {
+    Transfer(int a, int b, std::size_t words, const std::string &mode)
+        : src(a), dst(b), executor(mode == "sm-read" ? b : a),
+          n(words), total(words + 2 * p2p::guard_words), host(total) {
         HIP(hipSetDevice(src));
         HIP(hipMalloc(reinterpret_cast<void **>(&source), total * sizeof(word)));
-        HIP(hipStreamCreateWithFlags(&stream, hipStreamNonBlocking));
         HIP(hipSetDevice(dst));
         HIP(hipMalloc(reinterpret_cast<void **>(&target), total * sizeof(word)));
-        if (staged) HIP(hipHostMalloc(reinterpret_cast<void **>(&staging), n * sizeof(word), hipHostMallocDefault));
+        HIP(hipSetDevice(executor));
+        HIP(hipStreamCreateWithFlags(&stream, hipStreamNonBlocking));
+        if (mode == "staged") HIP(hipHostMalloc(reinterpret_cast<void **>(&staging), n * sizeof(word), hipHostMallocDefault));
     }
 
     void initialize(word seed) {
@@ -121,10 +123,10 @@ struct Transfer {
     }
 
     void submit(const std::string &mode) {
-        HIP(hipSetDevice(src));
+        HIP(hipSetDevice(executor));
         const auto *s = source + p2p::guard_words;
         auto *d = target + p2p::guard_words;
-        if (mode == "sm") {
+        if (mode == "sm-write" || mode == "sm-read") {
             const auto blocks = static_cast<unsigned>(std::min<std::size_t>((n + 255) / 256, 4096));
             hipLaunchKernelGGL(sm_write, dim3(blocks), dim3(256), 0, stream, d, s, n);
             HIP(hipGetLastError());
@@ -140,8 +142,10 @@ struct Transfer {
     }
 
     void synchronize() {
-        HIP(hipSetDevice(src));
+        HIP(hipSetDevice(executor));
         HIP(hipStreamSynchronize(stream));
+        HIP(hipSetDevice(src));
+        HIP(hipDeviceSynchronize());
         HIP(hipSetDevice(dst));
         HIP(hipDeviceSynchronize());
     }
@@ -161,8 +165,9 @@ struct Transfer {
     }
 
     void release() {
-        HIP(hipSetDevice(src));
+        HIP(hipSetDevice(executor));
         HIP(hipStreamDestroy(stream));
+        HIP(hipSetDevice(src));
         HIP(hipFree(source));
         HIP(hipSetDevice(dst));
         HIP(hipFree(target));
@@ -176,24 +181,28 @@ int main(int argc, char **argv) {
             print_inventory(devices());
             return 0;
         }
-        if (argc != 7) throw std::runtime_error("usage: p2p-hip --list | SRC_BDF DST_BDF sm|copy|staged WORDS ITERATIONS uni|bi");
+        if (argc != 7) throw std::runtime_error("usage: p2p-hip --list | SRC_BDF DST_BDF sm-write|sm-read|copy|staged WORDS ITERATIONS uni|bi");
         const std::string a(argv[1]), b(argv[2]), mode(argv[3]), direction(argv[6]);
         const auto n = parse_number(argv[4], 1, 16 * 1024 * 1024);
         const auto repeats = parse_number(argv[5], 1, 128);
         const bool bi = direction == "bi";
-        if (a == b || (mode != "sm" && mode != "copy" && mode != "staged") ||
+        if (a == b || (mode != "sm-write" && mode != "sm-read" && mode != "copy" && mode != "staged") ||
             (!bi && direction != "uni") || (bi && mode == "staged"))
             throw std::runtime_error("invalid pair, mode or direction");
         const auto ds = devices();
         const int src = resolve(ds, a), dst = resolve(ds, b);
         if (mode != "staged") {
-            enable(src, dst);
-            if (bi) enable(dst, src);
+            if (mode == "sm-read") enable(dst, src);
+            else enable(src, dst);
+            if (bi) {
+                if (mode == "sm-read") enable(src, dst);
+                else enable(dst, src);
+            }
         }
-        Transfer forward(src, dst, n, mode == "staged");
+        Transfer forward(src, dst, n, mode);
         // Separate source/target allocations for simultaneous opposite directions.
         std::unique_ptr<Transfer> reverse;
-        if (bi) reverse.reset(new Transfer(dst, src, n, false));
+        if (bi) reverse.reset(new Transfer(dst, src, n, mode));
         double seconds = 0.0;
         for (unsigned i = 0; i < repeats; ++i) {
             const word seed = 0x13579bdfU + i * 0x9e3779b9U;
