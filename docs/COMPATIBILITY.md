@@ -11,6 +11,7 @@
 | Historically tested platforms | Mac Pro 2019 (bare metal), Ubuntu 26.04 guests under Proxmox VFIO; development changes not yet hardware-qualified |
 | Development VM P2PDMA exception | Detected x86 KVM, explicit reference V620 or Apple MPX pairs; host qualification required |
 | Development native P2PDMA exception | Detected native x86; explicit eligible same-host-bridge GPU pairs, both owned by AMDGPU; host qualification required |
+| Development V620 power range | Experimental, default off; exact reference board 1002:73a1:1002:0e34 and validated live SMU range; see [V620 power qualification](V620-POWER-QUALIFICATION.md) |
 
 ## XGMI vs. PCIe-only hardware
 
