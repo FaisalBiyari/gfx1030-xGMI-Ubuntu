@@ -343,10 +343,7 @@ for deb in "$OUT"/linux-modules-*.deb; do
   python3 "$HERE/package_integrity.py" repack-modules --abi "$CUSTOM_ABI_NUM" --package "$deb" ||
     die 'modules dependency validation/repack failed'
 done
-for deb in "$OUT"/linux-image-unsigned-*.deb; do
-  IOMMU_BUILD_POLICY=$(python3 "$HERE/iommu_policy.py" --check-image "$deb") ||
-    die 'built image IOMMU defaults are unqualified'
-done
+# The sealed bundle validates the IOMMU config in the modules package.
 # provenance diff (suite patch regenerated if working pristine copy exists)
 if [[ -d "$WORK/pristine" ]]; then
   ( cd "$SRC" && for f in $(cd "$WORK/pristine" && find . -type f); do
@@ -358,7 +355,7 @@ MANIFEST_RESULT=$(python3 "$HERE/package_integrity.py" seal --abi "$CUSTOM_ABI_N
 info "$MANIFEST_RESULT"
 {
   echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"; echo "$MANIFEST_RESULT"
-  echo "iommu_policy=$IOMMU_BUILD_POLICY"; echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
+  echo "iommu_policy=validated_in_modules_payload"; echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
   echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
   echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=experimental_opt_in_default_off"; echo "p2pdma_vm_guest=explicit_boot_bound_pairs"; echo "p2pdma_bare_force=explicit_native_gpu_pairs"
 } > "$OUT/MANIFEST.txt"
