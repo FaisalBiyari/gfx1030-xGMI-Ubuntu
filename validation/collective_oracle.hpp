@@ -11,8 +11,14 @@ constexpr std::size_t guard = 64;
 inline int input(unsigned rank, std::size_t index, unsigned iteration, unsigned epoch) {
     // Rank-specific fingerprints over the payload; exact even in BF16.
     // At most 16 ranks and |input| <= 8, so every partial sum is exact.
-    const auto x = (index * 17U + (index >> 3) * 13U + iteration * 3U + epoch * 7U + rank * 5U) % 17U;
-    return static_cast<int>(x) - 8;
+    std::uint32_t x = static_cast<std::uint32_t>(index) ^ (rank * 0x9e3779b9U) ^
+        (iteration * 0x85ebca6bU) ^ (epoch * 0xc2b2ae35U);
+    x ^= x >> 16;
+    x *= 0x7feb352dU;
+    x ^= x >> 15;
+    x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return static_cast<int>(x % 17U) - 8;
 }
 inline int sum(unsigned ranks, std::size_t index, unsigned iteration, unsigned epoch) {
     int result = 0;
