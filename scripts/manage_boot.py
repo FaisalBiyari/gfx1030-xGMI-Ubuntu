@@ -30,6 +30,11 @@ def assert_entry(expected):
             'entry or boot files changed: ' + expected['release'])
 
 
+def assert_config(state):
+    require(grub.digest(grub.CFG) == state['config_sha256'],
+            'generated GRUB config changed; inspect and recover manually')
+
+
 def running(entry):
     require(os.uname().release == entry['release'], 'unexpected running kernel')
     grub.current_matches(entry, Path('/proc/cmdline').read_text())
@@ -45,11 +50,9 @@ def environment(saved, next_entry='', allow_failure=False):
 def write_env(saved, next_entry='', allow_failure=False):
     # Caller has journaled the intent and verified the prior environment.
     # Never restore raw grubenv bytes or overwrite unrelated variables.
-    run(['grub-editenv', str(grub.ENV), 'set', 'saved_entry=' + saved])
-    if next_entry:
-        run(['grub-editenv', str(grub.ENV), 'set', 'next_entry=' + next_entry])
-    else:
-        run(['grub-editenv', str(grub.ENV), 'unset', 'next_entry'])
+    # One grub-editenv operation; not a crash-atomic disk transaction.
+    run(['grub-editenv', str(grub.ENV), 'set', 'saved_entry=' + saved,
+         'next_entry=' + next_entry])
     environment(saved, next_entry, allow_failure=allow_failure)
 
 
@@ -62,6 +65,8 @@ def transition(state, phase, **changes):
 def state_for(*phases):
     state = journal.checked_state(journal.load())
     require(state['phase'] in phases, 'invalid phase: ' + state['phase'])
+    if state['phase'] not in ('installing', 'rolling-back', 'rollback-pending', 'rolled-back'):
+        assert_config(state)
     return state
 
 
@@ -88,7 +93,8 @@ def probe():
     # Never silently change the default of an unqualified GRUB setup.
     environment(fallback['id'])
     state = {'schema': 1, 'host': journal.host_id(), 'phase': 'probe-arming',
-             'fallback': fallback, 'scheduled_boot': journal.boot_id()}
+             'fallback': fallback, 'scheduled_boot': journal.boot_id(),
+             'config_sha256': grub.digest(grub.CFG)}
     journal.save(state)
     write_env(fallback['id'], fallback['id'])
     transition(state, 'probe-pending')
@@ -135,7 +141,7 @@ def install_finish(abi):
     require(target['args'] == state['fallback']['args'] and
             target['boot_uuid'] == state['fallback']['boot_uuid'],
             'target boot arguments or boot filesystem differ from fallback')
-    state = dict(state, target=target)
+    state = dict(state, target=target, config_sha256=grub.digest(grub.CFG))
     verify_target(state)
     transition(state, 'installed')
     print('INSTALL_BOOT_STATE_VERIFIED: fallback remains saved default')
@@ -207,9 +213,10 @@ def promote(report, report_digest):
 def rollback():
     # No target verification: rollback must remain possible after target failure.
     grub.check_layout()
-    state = state_for('probe-arming', 'probe-pending', 'baseline', 'installing', 'installed',
-                      'trial-arming', 'trial-pending', 'trial-booted', 'promoting', 'promoted',
-                      'rolling-back', 'rollback-pending')
+    # A failed installation can legitimately regenerate the config. For
+    # rollback, revalidate the exact fallback and accept no foreign IDs.
+    state = journal.checked_state(journal.load())
+    require(state['phase'] != 'rolled-back', 'rollback already confirmed')
     fallback = state['fallback']
     assert_entry(fallback)
     env = grub.read_env(allow_failure=True)
@@ -219,7 +226,8 @@ def rollback():
     require(env.get('saved_entry') in known and
             env.get('next_entry', '') in known | {''},
             'unrelated GRUB selection; recover manually')
-    transition(state, 'rolling-back', scheduled_boot=journal.boot_id())
+    state = transition(state, 'rolling-back', scheduled_boot=journal.boot_id(),
+                       config_sha256=grub.digest(grub.CFG))
     write_env(fallback['id'], allow_failure=True)
     if os.uname().release == fallback['release']:
         running(fallback)
@@ -233,6 +241,7 @@ def rollback():
 def confirm_rollback():
     grub.check_layout()
     state = state_for('rollback-pending')
+    assert_config(state)
     require_new_boot(state)
     assert_entry(state['fallback'])
     running(state['fallback'])
@@ -244,6 +253,8 @@ def confirm_rollback():
 def archive():
     grub.check_layout()
     state = state_for('rolled-back')
+    assert_config(state)
+    require(not run(['dpkg', '--audit']).strip(), 'resolve incomplete dpkg state before archival')
     assert_entry(state['fallback'])
     running(state['fallback'])
     environment(state['fallback']['id'])
