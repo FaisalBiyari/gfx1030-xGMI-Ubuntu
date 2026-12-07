@@ -1,6 +1,18 @@
 # Changelog
 
 ## Unreleased
+- Correction 7: preserve translated default DMA and add a read-only IOMMU
+  baseline audit. Reject known unsafe or ambiguous boot and VFIO options,
+  persistent experimental options and unqualified installation environments.
+  Check Mac Pro T2/Apple NVMe translated-domain evidence; distinguish protected
+  VFIO assignment from global identity DMA. No automatic boot-policy changes.
+- Inspect the target image configuration in the builder and installer;
+  require translated defaults, built-in IOMMU/interrupt-remapping support
+  and no forced/nonempty built-in command line. Share policy checks with
+  ACS planning and existing verifiers. Add the IOMMU qualification guide
+  and 10 synthetic tests; the existing 16 ACS tests still pass.
+  Full pinned build, package installation, physical storage, VFIO and boot
+  qualification remain pending. Historical release binaries are unchanged.
 - Correction 6: preserve stock ACS by default; remove automatic and persistent
   ACS apply paths, disable historical v07 execution, and audit known legacy
   boot sources before installation. Provide a read-only native ACS planner
