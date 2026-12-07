@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "release": "7.0.0-4345-generic",
+  "gpus": {
+    "0000:01:00.0": {
+      "pci_id": "1002:73a1:1002:0e34",
+      "min_bar_bytes": 268435456,
+      "min_vram_bytes": 33285996544,
+      "min_visible_vram_bytes": 268435456,
+      "gfx_target_version": 100300
+    }
+  },
+  "hives": []
+}
