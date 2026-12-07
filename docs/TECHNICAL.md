@@ -174,7 +174,8 @@ route, but can also weaken DMA isolation. Stock ACS is the default.
 
 The installer no longer configures ACS. Its preflight audits known GRUB
 sources and the running command line for legacy overrides; it does not
-remove them. The archived v07 all-in-one execution path is disabled.
+remove them. The v07 all-in-one filename is an inert retirement notice; the old
+implementation remains in Git history.
 The current configuration helper is read-only: report, clean-source check,
 explicit trial plan and post-boot verification. There is no persistent
 apply or runtime register-write mode.
@@ -327,3 +328,36 @@ removing packages. No automatic reboot, watchdog, raw environment restore
 or global GRUB configuration rewrite is provided. Real boot, package
 hook and recovery qualification remains pending. See
 [GRUB-QUALIFICATION.md](GRUB-QUALIFICATION.md).
+
+## 10. Legacy installer and systemd workflow consolidation (Correction 10)
+
+The current branch has one maintained package installer and one explicit
+boot manager. The historical all-in-one filename no longer contains
+the embedded build, ACS, GRUB, systemd or reboot implementation. The
+original source remains in history, and historical releases are unchanged.
+
+The old v07 first-boot service could update GRUB and promote or restore
+a kernel using its own pending state. The current workflow does not
+install any replacement automatic promotion unit. A pre-existing unit
+would bypass the managed journal, so the installer and every managed
+boot transition require a clean legacy automation audit. The status
+action remains available for inspection. Native ACS discovery, planning
+and verification share the audit; the ACS clean-source check separately
+checks boot parameters.
+
+The read-only policy checks known legacy filenames, helpers, pending
+state, activation links, drop-ins and literal references in system
+unit paths, and inspects the live manager's loaded units, properties
+and jobs. It refuses ambiguous or unavailable evidence. An inactive
+definition still blocks migration; a direct mask does not conceal
+underlying known artifacts. The audit does not execute discovered
+helpers or stop, disable, delete or rewrite anything. It cannot attest
+arbitrary administrator-created automation or prevent concurrent changes.
+
+Retirement is a separate reviewed operator procedure with backups and
+a maintenance console. Old logs and backups do not qualify a new
+journal. Managed rollback is also blocked by a detected legacy
+conflict; use manual recovery if the conflict cannot safely be retired.
+See [LEGACY-MIGRATION.md](LEGACY-MIGRATION.md). Actual systemd/GRUB
+migration remains unqualified; synthetic regressions are not a physical
+or live-manager qualification.
