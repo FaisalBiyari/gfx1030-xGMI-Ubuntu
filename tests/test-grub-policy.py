@@ -141,6 +141,7 @@ class Workflow(unittest.TestCase):
         self.stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
         for obj, name, fn in (
             (m, 'audit', lambda: None),
+            (m.legacy, 'require_clean', lambda: None),
             (g, 'check_layout', lambda: None),
             (j, 'load', lambda: self.state),
             (j, 'save', lambda state: setattr(self, 'state', dict(state))),
