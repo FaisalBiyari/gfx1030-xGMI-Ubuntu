@@ -121,9 +121,16 @@ addresses, or paths appear here.
   `docs/XGMI-QUALIFICATION.md` are pending. Historical v07 embeds the old
   implementation and is not a supported new-build path.
 
-- The V620 powercap floor is compile- and boot-validated but not
-  hardware-validated on V620 silicon within this project's test scope; the
-  change is inert on every other board (exact 4-tuple PCI match).
+- Correction 5 (unreleased): the experimental V620 minimum PPT extension
+  defaults off; `amdgpu.v620_min_powercap_120w=1` is read-only after driver
+  load. Requires exact reference board/ASIC/SMU identity, AC, eligible
+  non-VF device, live PPT query and coherent stock 250 W floor. Only the
+  minimum changes. Per-SMU state guards below-stock setter requests;
+  original firmware errors propagate. No automatic cap write or thermal
+  change. The previous patch had historical compile/boot evidence, not
+  physical V620 qualification. The revised patch has mock tests only;
+  exact pinned build, physical firmware, cooling and reset/resume gates
+  remain pending. See `docs/V620-POWER-QUALIFICATION.md`.
 
 - Correction 2: the 11-commit PCI chain plus conservative local alignment
   patch remains a stopgap, not a general placement rewrite. It can reserve
@@ -160,8 +167,10 @@ addresses, or paths appear here.
   NOTICE declares GPL-2.0 as a kernel-derived work. The upstream published
   `.patch` is malformed (hunk header `-670,6 +682,27` vs 15 added lines;
   `git apply` rejects it), so `patches/suite/v620-powercap-min-120W.patch`
-  here is regenerated with correct headers against `7.0.0-44.44` source via
-  unique-anchor insertion (identical semantics, `git apply --check` clean).
+  was historically regenerated against `7.0.0-44.44`. Correction 5 retains
+  attribution but changes semantics to an explicit, guarded opt-in. Its
+  context was checked against upstream Linux v7.0; exact Ubuntu source
+  applicability and compilation still require validation.
 - Four-gate P2P verification methodology: same reference project's
   `pcie_p2p` knowledge base; implementation here is independent. Its
   `CONFIG_PCIE_P2P_LINK` claim was verified against Linux 7.0.0 and current
