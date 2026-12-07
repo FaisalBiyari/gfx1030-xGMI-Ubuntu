@@ -17,7 +17,7 @@ Resizable BAR. This kernel restores both:
 
 ## Installation
 
-**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit, ACS, IOMMU and package-integrity changes.
+**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit, ACS, IOMMU, package-integrity and managed GRUB changes.
 Existing v1.3.0 binaries are unchanged and do not contain these changes.
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
@@ -45,8 +45,8 @@ first. Translated DMA is the supported baseline; do not use global
 `iommu=nopt` selects translation and does not disable protected VFIO.
 The installer audits known boot sources and the target modules-package configuration;
 it never rewrites IOMMU settings. See the IOMMU guide before installation.
-Do not automatically promote the development kernel: installer and GRUB
-safety still require separate review.
+The managed boot workflow requires a qualified known-good fallback before
+installation. See [GRUB qualification](docs/GRUB-QUALIFICATION.md).
 
 ### Method 1 — approved development packages (qualification only)
 
@@ -63,8 +63,23 @@ python3 scripts/package_integrity.py verify --abi 4345 \
   --directory /path/to/debs --manifest-sha256 TRUSTED_SHA256
 ```
 
-Follow [package qualification](docs/PACKAGE-QUALIFICATION.md) before any
-installation. On a disposable qualification system only:
+Follow [package qualification](docs/PACKAGE-QUALIFICATION.md) and
+[GRUB qualification](docs/GRUB-QUALIFICATION.md) before any installation.
+On a disposable qualification system only, establish the documented saved
+default and recovery prerequisites, then run:
+
+```bash
+sudo python3 scripts/manage_boot.py probe
+```
+
+After reviewing the one-time selection, manually reboot into the known-good
+kernel and run:
+
+```bash
+sudo python3 scripts/manage_boot.py confirm-baseline
+```
+
+Only after successful baseline confirmation:
 
 ```bash
 sudo bash scripts/install-debs.sh --abi 4345 \
@@ -73,10 +88,13 @@ sudo bash scripts/install-debs.sh --abi 4345 \
 
 The installer stages and checks all packages, refuses an existing target
 ABI, simulates dependencies and verifies installed metadata and holds.
-Kernel package hooks may still regenerate boot configuration. The
-explicit trial and default modes are disabled pending Correction 9.
-Do not reboot or promote automatically; inspect actual boot and recovery
-state. On errors, stop and inspect package and boot state.
+The installer verifies that the fallback remains the saved default.
+Use `manage_boot.py trial` separately, review the temporary selection,
+and manually reboot. `confirm-trial` verifies the observed boot;
+`promote` additionally requires an operator-reviewed qualification receipt.
+Use `rollback` to restore the recorded fallback without removing kernels.
+Kernel hooks may still change boot state; on errors, stop and inspect the
+journal and recovery state. See the GRUB guide for the complete procedure.
 
 ### Method 2 — reproducible build from source
 
@@ -112,6 +130,7 @@ GPU approval, snapshot-bound trial planning and post-boot verification.
 - `docs/COMPATIBILITY.md` — supported hardware, VM notes, health checks
 - `docs/VM-P2PDMA-QUALIFICATION.md` — explicit guest-pair policy and host/guest qualification
 - `docs/BARE-P2PDMA-QUALIFICATION.md` — explicit native-pair policy, migration and qualification
+- `docs/GRUB-QUALIFICATION.md` — known-good boot probe, trial, promotion and rollback
 - `docs/PACKAGE-QUALIFICATION.md` — exact bundle integrity, installation preflight and recovery gates
 - `docs/IOMMU-QUALIFICATION.md` — translated DMA defaults, T2 storage and guest/host qualification
 - `docs/ACS-QUALIFICATION.md` — stock isolation, legacy migration and read-only trial planning
