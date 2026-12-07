@@ -92,6 +92,13 @@ static void enable(int src, int dst) {
     HIP(hipDeviceEnablePeerAccess(dst, 0));
 }
 
+static void device_allocation(word *pointer, int device) {
+    hipPointerAttribute_t attributes{};
+    HIP(hipPointerGetAttributes(&attributes, pointer));
+    if (attributes.type != hipMemoryTypeDevice || attributes.device != device || attributes.isManaged)
+        throw std::runtime_error("allocation is not non-managed device memory on the expected GPU");
+}
+
 struct Transfer {
     int src, dst, executor;
     std::size_t n, total;
@@ -104,8 +111,10 @@ struct Transfer {
           n(words), total(words + 2 * p2p::guard_words), host(total) {
         HIP(hipSetDevice(src));
         HIP(hipMalloc(reinterpret_cast<void **>(&source), total * sizeof(word)));
+        device_allocation(source, src);
         HIP(hipSetDevice(dst));
         HIP(hipMalloc(reinterpret_cast<void **>(&target), total * sizeof(word)));
+        device_allocation(target, dst);
         HIP(hipSetDevice(executor));
         HIP(hipStreamCreateWithFlags(&stream, hipStreamNonBlocking));
         if (mode == "staged") HIP(hipHostMalloc(reinterpret_cast<void **>(&staging), n * sizeof(word), hipHostMallocDefault));
@@ -150,13 +159,13 @@ struct Transfer {
         HIP(hipDeviceSynchronize());
     }
 
-    void check(word seed, bool is_source) {
+    void check(word seed, bool is_source, bool copied) {
         HIP(hipSetDevice(is_source ? src : dst));
         HIP(hipMemcpy(host.data(), is_source ? source : target,
                       total * sizeof(word), hipMemcpyDeviceToHost));
         HIP(hipDeviceSynchronize());
         for (std::size_t i = 0; i < total; ++i) {
-            const auto expected = p2p::expected(i, n, seed, is_source, true);
+            const auto expected = p2p::expected(i, n, seed, is_source, copied);
             if (host[i] != expected)
                 throw std::runtime_error(std::string(is_source ? "source" : "destination") +
                     " corruption at word " + std::to_string(i) +
@@ -209,17 +218,23 @@ int main(int argc, char **argv) {
             const word other = seed ^ 0xa5a55a5aU;
             forward.initialize(seed);
             if (reverse) reverse->initialize(other);
+            forward.check(seed, true, false);
+            forward.check(seed, false, false);
+            if (reverse) {
+                reverse->check(other, true, false);
+                reverse->check(other, false, false);
+            }
             const auto begin = clock_type::now();
             forward.submit(mode);
             if (reverse) reverse->submit(mode);
             forward.synchronize();
             if (reverse) reverse->synchronize();
             seconds += std::chrono::duration<double>(clock_type::now() - begin).count();
-            forward.check(seed, true);
-            forward.check(seed, false);
+            forward.check(seed, true, true);
+            forward.check(seed, false, true);
             if (reverse) {
-                reverse->check(other, true);
-                reverse->check(other, false);
+                reverse->check(other, true, true);
+                reverse->check(other, false, true);
             }
         }
         forward.release();
@@ -229,7 +244,7 @@ int main(int argc, char **argv) {
                   << "{\"schema\":1,\"src\":\"" << a << "\",\"dst\":\"" << b
                   << "\",\"mode\":\"" << mode << "\",\"direction\":\"" << direction
                   << "\",\"words\":" << n << ",\"iterations\":" << repeats
-                  << ",\"checked_words\":" << std::uint64_t(n + 2 * p2p::guard_words) * repeats * (bi ? 4 : 2)
+                  << ",\"checked_words\":" << std::uint64_t(n + 2 * p2p::guard_words) * repeats * (bi ? 8 : 4)
                   << ",\"seconds\":" << seconds << ",\"status\":\"PASS\"}\n";
         return 0;
     } catch (const std::exception &e) {
