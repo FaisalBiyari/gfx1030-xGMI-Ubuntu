@@ -13,17 +13,23 @@ Resizable BAR. This kernel restores both:
 - **32 GiB ReBAR** — full framebuffer aperture on every die, cold boot and warm reboot, specific for Duo MPX GPUs
 - **PCI resource fixes** — 11 upstream bridge-window/resource commits plus the checksummed local conservative sizing patch (see [PCI qualification](docs/PCI-QUALIFICATION.md))
 - **GPU peer-to-peer over PCIe** — candidate direct peer transfers for configurations without Infinity Fabric links, such as Radeon Pro V620. The development guest exception is off by default and requires explicit host-qualified, identity-bound GPU pairs; see [VM qualification](docs/VM-P2PDMA-QUALIFICATION.md).
-- **V620 power flexibility** — the kernel accepts power limits down to 120 W on the V620 reference board instead of the VBIOS-locked 250 W floor (matched by PCI subsystem ID; no other board is affected)
+- **V620 power flexibility** — experimental opt-in to extend a qualifying reference board's reported 250 W minimum PPT down to 120 W. Stock limits remain the default; no cap is automatically applied. Exact PCI and SMU identity, live range checks and physical qualification are required. See [V620 power qualification](docs/V620-POWER-QUALIFICATION.md).
 
 ## Installation
 
-**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation and guest/native P2PDMA policy changes.
+**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy and V620 power-limit changes.
 Existing v1.3.0 binaries are unchanged and do not contain these changes.
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
 the [XGMI](docs/XGMI-QUALIFICATION.md), [PCI](docs/PCI-QUALIFICATION.md) and
 [VM P2PDMA](docs/VM-P2PDMA-QUALIFICATION.md) and
-[native P2PDMA](docs/BARE-P2PDMA-QUALIFICATION.md) qualification plans.
+[native P2PDMA](docs/BARE-P2PDMA-QUALIFICATION.md), and
+[V620 power](docs/V620-POWER-QUALIFICATION.md) qualification plans.
+
+The experimental V620 range extension requires the driver-load option
+`amdgpu.v620_min_powercap_120w=1`. It does not establish that 120 W is
+accepted by firmware or safe for a particular workload. Keep the option off
+until the qualification procedure is approved for the hardware.
 
 The development native override now requires an explicit `p2pdma_force_host_bridge=1`
 plus exact GPU identities and approved pair edges; the old flag alone does
@@ -95,6 +101,7 @@ bash patches/suite/MacPro2019LocalAI-AllInOne-v07.sh --acs-report   # read-only 
 - `docs/COMPATIBILITY.md` — supported hardware, VM notes, health checks
 - `docs/VM-P2PDMA-QUALIFICATION.md` — explicit guest-pair policy and host/guest qualification
 - `docs/BARE-P2PDMA-QUALIFICATION.md` — explicit native-pair policy, migration and qualification
+- `docs/V620-POWER-QUALIFICATION.md` — experimental opt-in and power/thermal qualification
 - `AGENT.md` — build environment notes, references, known issues
 - `CHANGELOG.md` — release baselines
 
