@@ -17,8 +17,8 @@ import time
 import run_p2p as common
 
 OPS = ("all-reduce", "all-gather", "reduce-scatter", "broadcast")
-DTYPES = ("int32", "float32")
-MAX_CASES = 512
+DTYPES = ("int32", "float32", "float16", "bfloat16")
+MAX_CASES = 1024
 
 
 def validate_plan(plan):
@@ -92,7 +92,8 @@ def validate_result(result, case):
     sec = result["seconds"]
     common.require(type(sec) in (int, float) and math.isfinite(sec) and sec > 0, "invalid elapsed time")
     # This is per-rank logical payload throughput, not bus bandwidth.
-    throughput = case["count"] * 4 * case["iterations"] * case["epochs"] / sec / 1024**3
+    word_bytes = 2 if case["dtype"] in ("float16", "bfloat16") else 4
+    throughput = case["count"] * word_bytes * case["iterations"] * case["epochs"] / sec / 1024**3
     common.require(math.isfinite(throughput) and throughput > 0, "invalid throughput")
     return throughput
 
