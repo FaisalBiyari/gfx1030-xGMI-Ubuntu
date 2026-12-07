@@ -10,16 +10,18 @@ import os
 from pathlib import Path
 import platform
 import re
+import selectors
+import signal
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 
 BDF = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
 IDENTITY = re.compile(r"1002:[0-9a-f]{4}:[0-9a-f]{4}:[0-9a-f]{4}")
 RELEASE = re.compile(r"7\.0\.0-(4[0-9]{3})-generic")
-MODES = ("sm-write", "sm-read", "copy", "staged")
+PEER_MODES = ("sm-write", "sm-read", "copy", "copy-nosdma")
+MODES = PEER_MODES + ("staged",)
 MAX_OUTPUT = 65536
 MAX_CASES = 4096
 ENV_KEYS = ("HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES",
@@ -94,7 +96,7 @@ def validate_plan(plan):
             "require distinct small and large transfers")
     require(integer(plan["iterations"], 2, 128), "invalid iteration count")
     require(integer(plan["sustained_iterations"], 16, 128) and
-            plan["sustained_iterations"] >= plan["iterations"], "invalid sustained iterations")
+            plan["sustained_iterations"] > plan["iterations"], "invalid sustained iterations")
     require(type(plan["bidirectional"]) is bool, "invalid bidirectional flag")
     require(integer(plan["case_timeout_seconds"], 10, 1800), "invalid case timeout")
     return seen
@@ -112,12 +114,12 @@ def make_cases(plan):
         for size in sorted(plan["sizes_bytes"]):
             for mode in MODES:
                 add(a, b, mode, size, plan["iterations"], "uni")
-        for mode in MODES[:3]:
+        for mode in PEER_MODES:
             add(a, b, mode, max(plan["sizes_bytes"]), plan["sustained_iterations"], "uni")
     if plan["bidirectional"]:
         for a, b in itertools.combinations(sorted(plan["gpus"]), 2):
             if pairs[a, b] == pairs[b, a] == "test":
-                for mode in MODES[:3]:
+                for mode in PEER_MODES:
                     add(a, b, mode, max(plan["sizes_bytes"]), plan["sustained_iterations"], "bi")
     require(len(cases) <= MAX_CASES, "case count exceeds bound; use a smaller approved inventory or size set")
     return cases
@@ -167,13 +169,16 @@ def validate_result(result, case):
     require(type(result["checked_words"]) is int and result["checked_words"] == checks, "incomplete word checks")
     seconds = result["seconds"]
     require(type(seconds) in (int, float) and math.isfinite(seconds) and seconds > 0, "invalid elapsed time")
-    return (case["words"] * 4 * case["iterations"] * (2 if case["direction"] == "bi" else 1)) / seconds / 1024**3
+    bandwidth = (case["words"] * 4 * case["iterations"] * (2 if case["direction"] == "bi" else 1)) / seconds / 1024**3
+    require(math.isfinite(bandwidth) and bandwidth > 0, "invalid bandwidth")
+    return bandwidth
 
 
 def environment():
     # Visibility masks and architecture impersonation would undermine identity.
-    for key in ENV_KEYS[:5]:
-        require(not os.environ.get(key), "unset " + key + " before qualification")
+    for key in os.environ:
+        if key in ENV_KEYS[:5] or key.startswith("HSA_OVERRIDE_GFX_VERSION_"):
+            require(not os.environ[key], "unset " + key + " before qualification")
     env = dict(os.environ)
     env["LC_ALL"] = "C"
     # Request DMA path, not proof the runtime used it. No global changes.
@@ -182,28 +187,55 @@ def environment():
     return env
 
 
+def case_environment(env, mode):
+    child = dict(env)
+    if mode == "copy-nosdma":
+        child["HSA_ENABLE_PEER_SDMA"] = "0"
+    return child
+
+
 def run_worker(worker, args, env, timeout):
-    # Bounded result protocol; a timeout/nonzero/malformed output never passes.
-    # Temporary files avoid pipe buffering deadlocks; child is reaped on timeout.
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        process = subprocess.Popen([str(worker), *args], env=env, stdout=out, stderr=err,
-                                   start_new_session=True)
+    # Drain both streams with bounded storage and one monotonic deadline.
+    # Process-group cleanup is best-effort; a driver-stuck task may survive.
+    deadline = time.monotonic() + timeout
+    process = subprocess.Popen([str(worker), *args], env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, start_new_session=True)
+    buffers = {"stdout": bytearray(), "stderr": bytearray()}
+    try:
+        with selectors.DefaultSelector() as sel:
+            sel.register(process.stdout, selectors.EVENT_READ, "stdout")
+            sel.register(process.stderr, selectors.EVENT_READ, "stderr")
+            while sel.get_map():
+                remaining = deadline - time.monotonic()
+                require(remaining > 0, "worker timeout; stop and inspect GPU health")
+                events = sel.select(remaining)
+                require(events, "worker timeout; stop and inspect GPU health")
+                for key, _ in events:
+                    chunk = os.read(key.fd, 8192)
+                    if not chunk:
+                        sel.unregister(key.fileobj)
+                        continue
+                    buf = buffers[key.data]
+                    buf.extend(chunk)
+                    require(len(buf) <= MAX_OUTPUT, "worker output exceeded protocol bound")
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "worker timeout; stop and inspect GPU health")
+        code = process.wait(timeout=remaining)
+        require(code == 0, f"worker exit {code}: {buffers['stderr'].decode(errors='replace')[:2048]}")
+        return decode(buffers["stdout"])
+    except BaseException:
         try:
-            code = process.wait(timeout=timeout)
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            import signal
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
-            raise ValueError("worker timeout; stop qualification and inspect GPU health")
-        out.seek(0)
-        err.seek(0)
-        stdout, stderr = out.read(MAX_OUTPUT + 1), err.read(MAX_OUTPUT + 1)
-        require(len(stdout) <= MAX_OUTPUT and len(stderr) <= MAX_OUTPUT, "worker output exceeded protocol bound")
-        require(code == 0, f"worker exit {code}: {stderr.decode(errors='replace')[:2048]}")
-        return decode(stdout)
+            raise ValueError("worker could not be reaped; stop and inspect GPU health") from None
+        raise
+    finally:
+        process.stdout.close()
+        process.stderr.close()
 
 
 def digest(path):
@@ -235,7 +267,7 @@ def execute(plan, worker, report):
     validate_inventory(inventory, plan["gpus"])
     report.update(boot_id=boot, worker_sha256=worker_hash, hip=inventory,
                   runtime_environment={k: env.get(k) for k in ENV_KEYS},
-                  routing="UNVERIFIED", requested_copy_engine="SDMA", results=[],
+                  routing="UNVERIFIED", results=[],
                   skips=[p for p in plan["directed_pairs"] if p["expect"] == "skip"],
                   scheduled_cases=len(cases))
     for case in cases:
@@ -243,17 +275,23 @@ def execute(plan, worker, report):
                 digest(worker) == worker_hash, "boot, PCI inventory or worker changed")
         print(f"CASE {len(report['results'])+1}/{len(cases)} {case}", flush=True)
         args = [str(case[k]) for k in ("src", "dst", "mode", "words", "iterations", "direction")]
-        result = run_worker(worker, args, env, plan["case_timeout_seconds"])
+        report["active_case"] = case
+        report["numerical"] = "FAIL"  # a failed first attempted case must not become NOT_TESTED
+        child = case_environment(env, case["mode"])
+        result = run_worker(worker, args, child, plan["case_timeout_seconds"])
         bandwidth = validate_result(result, case)
         report["results"].append({**result, "gib_per_second": bandwidth,
-                                  "route": "HOST_STAGED_CONTROL" if case["mode"] == "staged" else "UNVERIFIED"})
+                                  "route": "HOST_STAGED_CONTROL" if case["mode"] == "staged" else "UNVERIFIED",
+                                  "requested_peer_sdma": child["HSA_ENABLE_PEER_SDMA"]})
+        report.pop("active_case")
     require(pci_inventory() == plan["gpus"] and current_boot() == boot and digest(worker) == worker_hash,
             "final identity evidence changed")
     final = run_worker(worker, ["--list"], env, 30)
     validate_inventory(final, plan["gpus"])
     require(final == inventory, "HIP inventory changed")
-    report["numerical"] = "PASS"
     report["status"] = "INCOMPLETE" if report["skips"] or not plan["bidirectional"] else "PASS"
+    report["numerical"] = report["status"]
+    report["executed_cases"] = len(report["results"])
     return 2 if report["status"] == "INCOMPLETE" else 0
 
 
@@ -281,9 +319,8 @@ def main(argv=None):
         require(stat.S_ISREG(worker.stat().st_mode) and os.access(worker, os.X_OK), "worker is not executable")
         report["plan"] = plan
         code = execute(plan, worker, report)
-    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
-        report["error"] = str(exc)
-        report["numerical"] = "FAIL" if report.get("results") else "NOT_TESTED"
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, KeyboardInterrupt, subprocess.SubprocessError) as exc:
+        report["error"] = str(exc) or type(exc).__name__
         code = 1
     if args.report and not args.dry_run:
         report["finished_unix"] = time.time()
