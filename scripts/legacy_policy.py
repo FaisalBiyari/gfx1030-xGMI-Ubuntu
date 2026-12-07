@@ -7,12 +7,14 @@ import re
 import stat
 import subprocess
 
-STEMS = ('macpro2019localai-postboot-verify', 'bare-p2p')
-UNIT_RE = re.compile(r'^(?:macpro2019localai-postboot-verify|bare-p2p)\.(?:service|timer|path|socket)(?:\.d)?$')
+UNIT_RE = re.compile(r'^(?:macpro2019localai-postboot-verify|bare-p2p)(?:@[^/.]*)?\.(?:service|timer|path|socket)(?:\.d)?$')
 MARKERS = ('macpro2019localai-postboot-verify', '/var/lib/macpro2019localai/pending.conf',
-           'bare-p2p.service', 'bare-p2p.sh')
+           'bare-p2p.service', 'bare-p2p.timer', 'bare-p2p.path', 'bare-p2p.socket',
+           'bare-p2p@', '/bare-p2p')
 ARTIFACTS = ('/usr/local/sbin/macpro2019localai-postboot-verify',
              '/var/lib/macpro2019localai/pending.conf',
+             '/usr/local/sbin/bare-p2p', '/usr/local/sbin/bare-p2p.sh',
+             '/usr/local/bin/bare-p2p', '/usr/local/bin/bare-p2p.sh',
              '/etc/default/grub.d/gfx1030-xgmi-p2p.cfg')
 UNIT_DIRS = (
     '/etc/systemd/system.control', '/run/systemd/system.control', '/run/systemd/transient',
@@ -42,6 +44,7 @@ def mask(path):
 def unit_findings(root, paths):
     """Inspect names, enablement links, drop-ins and literal helper references."""
     findings = set()
+    visited = set()
 
     def walk_error(exc):
         raise exc
@@ -52,6 +55,10 @@ def unit_findings(root, paths):
             continue
         if not base.is_dir():
             raise ValueError('unreadable unit directory: ' + str(base))
+        real = base.resolve(strict=True)
+        if real in visited:
+            continue
+        visited.add(real)
         for folder, dirs, files in os.walk(base, followlinks=False, onerror=walk_error):
             for name in dirs + files:
                 path = Path(folder) / name
@@ -65,6 +72,8 @@ def unit_findings(root, paths):
                     target = Path(os.readlink(path))
                     if known(target.name) or any(marker in str(target) for marker in MARKERS):
                         findings.add('legacy unit link: ' + str(path))
+                    if path.is_dir() and name.endswith(('.d', '.wants', '.requires', '.upholds')):
+                        findings.add('unreviewed linked unit directory: ' + str(path))
                 if not name.endswith(UNIT_SUFFIXES) or path.is_dir() or mask(path):
                     continue
                 if not path.exists():
@@ -96,6 +105,7 @@ def manager_findings(call=command):
         raise ValueError('unknown or unavailable systemd unit search path')
     findings = set()
     output = call(['list-units', '--all', '--plain', '--full', '--no-legend'])
+    other_units = []
     for line in output.splitlines():
         fields = line.split()
         if not fields:
@@ -104,6 +114,31 @@ def manager_findings(call=command):
             if len(fields) < 4 or fields[1:4] not in (['masked', 'inactive', 'dead'],
                                                        ['not-found', 'inactive', 'dead']):
                 findings.add('legacy unit loaded/active: ' + fields[0])
+        elif fields[0].endswith(('.service', '.timer', '.path', '.socket')):
+            other_units.append(fields[0])
+    # Inspect cached definitions as well as files: a renamed loaded service
+    # may still refer to a removed helper, or expose the old name as an alias.
+    props = ('Id', 'Names', 'FragmentPath', 'SourcePath', 'DropInPaths',
+             'ExecCondition', 'ExecStartPre', 'ExecStart', 'ExecStartPost',
+             'ExecStop', 'ExecStopPost', 'ExecReload', 'Triggers', 'TriggeredBy')
+    for start in range(0, len(other_units), 32):
+        batch = other_units[start:start+32]
+        data = call(['show', *['--property=' + p for p in props], '--', *batch])
+        blocks = [block for block in data.strip().split('\n\n') if block.strip()]
+        if len(blocks) != len(batch):
+            raise ValueError('incomplete loaded systemd unit evidence')
+        for block in blocks:
+            fields = {}
+            for line in block.splitlines():
+                key, sep, value = line.partition('=')
+                if not sep or key not in props or key in fields:
+                    raise ValueError('unreviewed systemd property output')
+                fields[key] = value
+            if not fields.get('Id') or not fields.get('Names'):
+                raise ValueError('missing systemd loaded unit identity')
+            if (any(known(n) for n in fields['Names'].split()) or
+                    any(marker in value for value in fields.values() for marker in MARKERS)):
+                findings.add('legacy reference in loaded unit: ' + fields['Id'])
     for line in call(['list-jobs', '--no-legend', '--full']).splitlines():
         for field in line.split():
             if known(field):
