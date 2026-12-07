@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Correction 6: preserve stock ACS by default; remove automatic and persistent
+  ACS apply paths, disable historical v07 execution, and audit known legacy
+  boot sources before installation. Provide a read-only native ACS planner
+  with explicit GPU approval, PCI/ACS snapshot, exact identity/ownership,
+  closed translated endpoint groups and switch-only path selectors.
+- Verify expected scoped ACS control transitions after a temporary boot;
+  do not equate an ACS option or diagnostic result with correct peer DMA.
+  Add 16 synthetic regression tests and ACS qualification/migration guide.
+  Physical isolation, performance and boot/lifecycle tests remain pending.
 - Correction 5: make the reference V620 120 W minimum PPT extension
   experimental and default off. Require explicit driver-load opt-in, exact
   PCI/ASIC/SMU identity, eligible AC non-VF operation, successful live PPT
