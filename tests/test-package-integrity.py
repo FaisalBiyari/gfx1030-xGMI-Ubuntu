@@ -39,7 +39,7 @@ class Integrity(unittest.TestCase):
         cls.work.cleanup()
 
     @classmethod
-    def make_deb(cls, path, pkg, arch, version, config=CONFIG, depends=''):
+    def make_deb(cls, path, pkg, arch, version, config=CONFIG, depends='', omit=None):
         with tempfile.TemporaryDirectory(dir=cls.root) as tmp:
             root = Path(tmp)
             (root / 'DEBIAN').mkdir()
@@ -47,9 +47,26 @@ class Integrity(unittest.TestCase):
             if depends:
                 control += 'Depends: ' + depends + '\n'
             (root / 'DEBIAN/control').write_text(control)
+            files = {}
             if pkg.startswith('linux-image-unsigned-'):
-                (root / 'boot').mkdir()
-                (root / 'boot' / ('config-' + KREL)).write_text(config)
+                files['boot/vmlinuz-' + KREL] = 'synthetic image'
+            elif pkg.startswith('linux-modules-'):
+                files['boot/config-' + KREL] = config
+                files['boot/System.map-' + KREL] = 'synthetic map'
+                files['usr/lib/modules/' + KREL + '/kernel/drivers/gpu/drm/amd/amdgpu/amdgpu.ko.zst'] = 'synthetic module'
+            elif pkg == 'linux-headers-' + KREL:
+                files['usr/src/' + pkg + '/include/config/kernel.release'] = KREL + '\n'
+                files['usr/src/' + pkg + '/Module.symvers'] = 'synthetic symbols'
+            elif pkg == 'linux-headers-' + KREL.removesuffix('-generic'):
+                files['usr/src/' + pkg + '/include/linux/module.h'] = 'synthetic header'
+            else:
+                files['usr/src/linux-headers-' + KREL + '/rust/libkernel.rlib'] = 'synthetic Rust library'
+            for name, value in files.items():
+                if omit and omit in name:
+                    continue
+                file = root / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(value)
             subprocess.run(['dpkg-deb', '--build', str(root), str(path)], check=True, stdout=subprocess.DEVNULL)
 
     def setUp(self):
@@ -129,9 +146,18 @@ class Integrity(unittest.TestCase):
                 p.stage_bundle(self.src, Path(stage), ABI, self.reseal())
 
     def test_unsafe_target_config(self):
-        name, (pkg, arch) = next((n, v) for n, v in EXPECTED.items() if v[0].startswith('linux-image-unsigned-'))
+        name, (pkg, arch) = next((n, v) for n, v in EXPECTED.items() if v[0].startswith('linux-modules-'))
         self.make_deb(self.src / name, pkg, arch, VERSION, CONFIG.replace('DMA_STRICT', 'PASSTHROUGH'))
         with self.assertRaises(ValueError): self.verify(self.reseal())
+
+    def test_missing_payload(self):
+        for pattern, omit in [('linux-image-unsigned-', 'vmlinuz'), ('linux-modules-', 'amdgpu.ko'),
+                              ('linux-lib-rust-', '.rlib'), ('linux-headers-' + KREL, 'kernel.release')]:
+            name, (pkg, arch) = next((n, v) for n, v in EXPECTED.items() if v[0].startswith(pattern))
+            self.make_deb(self.src / name, pkg, arch, VERSION, omit=omit)
+            with tempfile.TemporaryDirectory(dir=self.root) as stage, self.assertRaises(ValueError):
+                p.stage_bundle(self.src, Path(stage), ABI, self.reseal())
+            shutil.copyfile(self.good / name, self.src / name)
 
     def test_abi_boundaries(self):
         for abi in ('4344', '44', '9999', '4345;bad', '04345'):
