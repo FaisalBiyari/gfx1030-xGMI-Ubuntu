@@ -31,6 +31,9 @@ die(){ echo "[ERROR] $*" >&2; exit 1; }
 if [[ -e /etc/default/grub.d/gfx1030-xgmi-p2p.cfg || -L /etc/default/grub.d/gfx1030-xgmi-p2p.cfg ]]; then
   die 'legacy ACS drop-in present; review and retire it using docs/ACS-QUALIFICATION.md before installing'
 fi
+# Audit known boot sources before any package or boot mutation.
+[[ -f "$SCRIPT_DIR/gpu-p2p-detect.py" ]] || die 'ACS boot-source audit missing'
+python3 "$SCRIPT_DIR/gpu-p2p-detect.py" --check-clean || die 'ACS boot-source audit failed; restore stock baseline first'
 . /etc/os-release; [[ "${VERSION_ID:-}" == "26.04" ]] || die 'Ubuntu 26.04 required'
 command -v grub-editenv >/dev/null || die 'grub tools missing'
 if command -v mokutil >/dev/null && mokutil --sb-state 2>/dev/null | grep -qi 'enabled'; then
