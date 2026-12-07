@@ -32,9 +32,10 @@ replacement is a separate release-readiness correction.
 - The hypervisor host kernel must not be affected by the bridge-window
   defect (see `docs/TECHNICAL.md` section 4).
 - Use a controlled development trial boot with a recovery console, not
-  permanent promotion. Skip existing installer ACS configuration with
-  `--no-p2p`; this does not undo earlier settings. The installer and boot
-  workflow still require their own safety review.
+  permanent promotion. Installation preserves stock ACS; `--no-p2p` is
+  a compatibility no-op. Known existing ACS overrides must be retired
+  before installation. The native ACS planner refuses guests. The
+  installer and boot workflow still require their own safety review.
 - The custom guest exception is off by default. `p2pdma_vm_pair` authorizes
   an explicit pair of boot-enumerated GPU devices, not an entire virtual
   bridge. Host ownership, physical routing and DMA mappings must be
@@ -89,9 +90,11 @@ P2P is decided independently of this kernel's patches by four layers;
 - Path topology — GPUs behind a shared switch take the direct path; GPUs on
   separate root ports depend on host-bridge behavior.
 - BAR and ACS — full-VRAM aperture is required where the peer path needs it.
-  The historical installer has automatic ACS configuration; skip that step
-  in guests (`--no-p2p`). Host isolation must not be weakened simply to
-  obtain a positive P2P result.
+  Stock ACS is preserved by default. Only dedicated native hosts with
+  explicit approved GPU-only switch scopes, AMDGPU ownership and translated
+  endpoint IOMMU groups may prepare a read-only ACS trial plan. See
+  [ACS qualification](ACS-QUALIFICATION.md). Host isolation must not be
+  weakened simply to obtain a positive P2P result.
 - Runtime — `amdgpu.pcie_p2p=Y`, `use_xgmi_p2p=1`, and the ROCm accessibility
   matrix (`rocm-smi --showtopoaccess`) must show every pair True.
 
