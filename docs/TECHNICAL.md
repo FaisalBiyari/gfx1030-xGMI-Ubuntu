@@ -361,3 +361,39 @@ conflict; use manual recovery if the conflict cannot safely be retired.
 See [LEGACY-MIGRATION.md](LEGACY-MIGRATION.md). Actual systemd/GRUB
 migration remains unqualified; synthetic regressions are not a physical
 or live-manager qualification.
+
+## 11. Kernel and hardware evidence verification (Correction 11)
+
+The shell entry points share the read-only `scripts/hardware_verify.py`
+implementation. The verifier compares the observed development ABI,
+package metadata, Ubuntu version signature, kernel configuration and
+AMDGPU module metadata with the expected environment. It reads PCI sysfs
+resource rows instead of parsing localized lspci output; memory decode,
+assigned aligned 64-bit prefetchable BARs and nonoverlap are checked.
+Per-device VRAM and visible-VRAM minima are independent of BAR minima.
+
+A versioned expectation JSON identifies every visible AMD display GPU
+by full BDF and PCI/subsystem identity, expected KFD architecture, minimum
+aperture/VRAM and the exact partition of registered XGMI hives. The
+verifier correlates PCI and KFD identities through DRM render nodes,
+compares reciprocal sysfs hive membership and physical node IDs with
+per-device geometry logs, and repeats the PCI/KFD samples. A KFD hive
+identifier alone does not establish an actual registered hive. PCIe-only
+GPUs require no hive, and no universal BAR size or hive size is assumed.
+
+Legacy automation, IOMMU and ACS diagnostics are included, but these are
+not proofs of physical isolation. Known experimental boot/power options
+remain incomplete for baseline qualification. A scoped ACS trial requires
+its reviewed plan and independent qualification. No peer DMA is issued.
+
+The kernel verifier returns 0 for metadata PASS, 1 for FAIL and 2 for
+INCOMPLETE. The P2P wrapper never returns a successful transfer verdict:
+it returns 1 for failed metadata or 2 with P2P=NOT_TESTED. Discovery
+without expectations cannot pass. The historical --strict flag is a
+no-op and the global BAR/hive environment overrides are retired.
+
+See [hardware qualification](HARDWARE-QUALIFICATION.md) for the schema,
+example configurations, commands and evidence limitations. Synthetic
+fixtures are not physical hardware or binary attestation. Numerical peer
+transfers, collective/workload validation and actual platform
+qualification remain separate release gates.
