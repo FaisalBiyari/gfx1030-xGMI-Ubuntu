@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Correction 5: make the reference V620 120 W minimum PPT extension
+  experimental and default off. Require explicit driver-load opt-in, exact
+  PCI/ASIC/SMU identity, eligible AC non-VF operation, successful live PPT
+  query and coherent stock 250 W minimum. Preserve current/default/maximum
+  limits and original SMU setter error handling; guard below-stock requests.
+- Verify the two-file patch in a staging tree, update its checksum and
+  provenance, add C mock regression coverage and power qualification guide.
+  No automatic cap write, existing binary change or physical qualification.
 - Correction 4: replace the global native P2PDMA whitelist bypass with strict
   0/1 parsing, exact indexed GPU identities and explicit unordered pair edges.
   Require native x86, the same host bridge, eligible endpoints and successful
