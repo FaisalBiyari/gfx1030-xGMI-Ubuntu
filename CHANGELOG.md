@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Correction 4: replace the global native P2PDMA whitelist bypass with strict
+  0/1 parsing, exact indexed GPU identities and explicit unordered pair edges.
+  Require native x86, the same host bridge, eligible endpoints and successful
+  AMDGPU ownership. Revoke future local grants on unbind, removal or other
+  driver ownership; do not cache the local exception by BDF.
+- Extend the composed VM/native regression tests and document migration and
+  physical qualification. The old flag alone no longer enables the bypass.
+  Existing binaries are unchanged; no new kernel build or physical validation.
 - Correction 3: replace automatic guest host-bridge relaxation with explicit
   `p2pdma_vm_pair` opt-in for detected x86 KVM and selected AMD GPUs. Validate
   all pair identities before binding, reject invalid policies, hold device
