@@ -11,7 +11,7 @@ import tempfile
 from package_integrity import require
 
 STATE_DIR = Path('/var/lib/gfx1030-xgmi/boot')
-LOCK = Path('/run/lock/gfx1030-kernel-install.lock')
+LOCK = Path('/run/gfx1030-xgmi/install.lock')
 PHASES = {'probe-pending', 'baseline', 'installing', 'installed',
           'trial-pending', 'trial-booted', 'promoting', 'promoted',
           'rolling-back', 'rollback-pending', 'rolled-back'}
@@ -30,6 +30,7 @@ def secure_dir(path):
 
 
 def lock():
+    secure_dir(LOCK.parent)
     fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         st = os.fstat(fd)
