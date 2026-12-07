@@ -17,7 +17,7 @@ Resizable BAR. This kernel restores both:
 
 ## Installation
 
-**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit, ACS and IOMMU safety changes.
+**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit, ACS, IOMMU and package-integrity changes.
 Existing v1.3.0 binaries are unchanged and do not contain these changes.
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
@@ -43,41 +43,40 @@ known legacy overrides before installation. Read the ACS migration guide
 first. Translated DMA is the supported baseline; do not use global
 `iommu=pt` or `iommu=off`, particularly on Mac Pro 2019 T2 storage.
 `iommu=nopt` selects translation and does not disable protected VFIO.
-The installer audits known boot sources and the target image configuration;
+The installer audits known boot sources and the target modules-package configuration;
 it never rewrites IOMMU settings. See the IOMMU guide before installation.
 Do not automatically promote the development kernel: installer and GRUB
 safety still require separate review.
 
-### Method 1 — release packages (recommended)
+### Method 1 — approved development packages (qualification only)
 
-Requirements: Ubuntu 26.04, amd64, Secure Boot disabled (unsigned kernel).
+Requirements: Ubuntu 26.04 amd64, a qualified stock security baseline,
+known-good fallback and an existing boot policy that permits unsigned
+kernels. No corrected development release is yet qualified. Historical
+release ABIs are not accepted by the installer on main.
 
-1. Download the `.deb` files and `SHA256SUMS` from [Releases](../../releases).
-2. Install with a one-time trial boot (the current default kernel is unchanged):
+Verify the exact five-package bundle with an independently trusted
+manifest SHA-256, not a digest calculated from an untrusted download:
 
-   ```bash
-   sudo ./scripts/install-debs.sh --trial /path/to/debs
-   sudo reboot
-   ```
+```bash
+python3 scripts/package_integrity.py verify --abi 4345 \
+  --directory /path/to/debs --manifest-sha256 TRUSTED_SHA256
+```
 
-3. Verify after the reboot:
+Follow [package qualification](docs/PACKAGE-QUALIFICATION.md) before any
+installation. On a disposable qualification system only:
 
-   ```bash
-   ./scripts/verify-kernel.sh        # expect: VERIFICATION=PASS
-   ./scripts/verify-p2p.sh           # expect: P2P=PASS (four gates)
-   ```
+```bash
+sudo bash scripts/install-debs.sh --abi 4345 \
+  --manifest-sha256 TRUSTED_SHA256 /path/to/debs
+```
 
-4. On PASS, make the new kernel the permanent default:
-
-   ```bash
-   sudo ./scripts/install-debs.sh --default
-   ```
-
-   If the trial boot fails for any reason, reboot normally; the previous kernel
-   loads by itself. Installed packages are automatically `apt-mark hold`-ed;
-   existing kernels are never removed. ACS is not modified by installation.
-   An ACS trial is a separate, optional procedure for independently
-   qualified dedicated native hardware only. No persistent apply is provided.
+The installer stages and checks all packages, refuses an existing target
+ABI, simulates dependencies and verifies installed metadata and holds.
+Kernel package hooks may still regenerate boot configuration. The
+explicit trial and default modes are disabled pending Correction 9.
+Do not reboot or promote automatically; inspect actual boot and recovery
+state. On errors, stop and inspect package and boot state.
 
 ### Method 2 — reproducible build from source
 
@@ -90,8 +89,9 @@ All versions are pinned and verified at runtime: Ubuntu kernel source
 `7.0.0-44.44` (GA pockets only), rustc 1.93.1 (LLVM 21.1.8), clang 21, and the
 exact upstream commit set under `patches/` behind a SHA256 gate. If the Ubuntu
 archive drifts, the script stops and reports what changed. Output debs,
-checksums and a manifest are written to `build-*/out/`; install with
-`scripts/install-debs.sh` as above.
+checksums and a manifest are written to `build-*/out/`; use a fresh
+workspace. Authenticate the resulting manifest digest independently and
+follow the package qualification guide before installation.
 
 The historical bare-metal Mac Pro 2019 all-in-one script is retained at
 `patches/suite/MacPro2019LocalAI-AllInOne-v07.sh` for reference. Its embedded
@@ -112,6 +112,7 @@ GPU approval, snapshot-bound trial planning and post-boot verification.
 - `docs/COMPATIBILITY.md` — supported hardware, VM notes, health checks
 - `docs/VM-P2PDMA-QUALIFICATION.md` — explicit guest-pair policy and host/guest qualification
 - `docs/BARE-P2PDMA-QUALIFICATION.md` — explicit native-pair policy, migration and qualification
+- `docs/PACKAGE-QUALIFICATION.md` — exact bundle integrity, installation preflight and recovery gates
 - `docs/IOMMU-QUALIFICATION.md` — translated DMA defaults, T2 storage and guest/host qualification
 - `docs/ACS-QUALIFICATION.md` — stock isolation, legacy migration and read-only trial planning
 - `docs/V620-POWER-QUALIFICATION.md` — experimental opt-in and power/thermal qualification
