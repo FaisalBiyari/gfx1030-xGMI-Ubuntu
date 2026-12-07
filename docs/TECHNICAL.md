@@ -229,3 +229,43 @@ applies to all eligible reference boards initialized by the driver.
 The 120 W range, physical thermal behavior and reset/resume recovery
 require independent qualification; do not enable the option on
 unqualified hardware. See [V620-POWER-QUALIFICATION.md](V620-POWER-QUALIFICATION.md).
+
+## 7. IOMMU policy and safe default configuration (Correction 7)
+
+The development tools preserve translated DMA by default and do not write
+IOMMU arguments, module settings, group types or device bindings. On x86,
+Linux v7.0's `iommu=nopt` requests translated default DMA domains;
+`iommu.passthrough=0` selects the same default-domain policy. Neither
+prohibits protected VFIO device assignment. Global identity DMA
+(`iommu=pt`) is distinct from device-specific VFIO domains.
+
+The shared read-only policy module, `scripts/iommu_policy.py`, checks
+reviewed literal boot options, rejects unsafe or ambiguous IOMMU/VFIO
+settings, and audits known persistent GRUB and modprobe configuration.
+The installer also refuses baseline experimental P2PDMA and V620 options.
+Known active and persistent ACS overrides are handled by the ACS audit.
+These are conservative scans, not shell interpretation or isolation
+attestation; custom boot scripts and initramfs contents require review.
+
+Both the builder and installer inspect the image package's exact regular
+boot/config member without installing or extracting it. They require
+built-in IOMMU support, Intel/AMD IOMMU drivers and interrupt remapping,
+one translated default-domain mode, and no forced or nonempty built-in
+boot arguments. A compiled translated lazy default is accepted; an
+explicit lazy-invalidation override is outside the reviewed option set.
+This is configuration evidence, not proof of the actual running binary.
+
+Native MacPro7,1 and visible Apple NVMe controllers receive additional
+translated-default checks. Visible Apple NVMe candidates must report
+DMA/DMA-FQ group evidence; missing storage remains unqualified.
+Historical T2 storage failures with global pt/off are not reproduced
+by this change. A guest need not expose a virtual IOMMU; host-side
+interrupt remapping, actual VFIO mappings and exclusive device ownership
+must be verified independently. The installer refuses containers and
+uncertain virtualization detection.
+
+The ACS planner shares the IOMMU policy checks, and both existing
+verifiers report policy findings without claiming physical isolation.
+The installer and boot-entry promotion workflow still require separate
+review. See [IOMMU-QUALIFICATION.md](IOMMU-QUALIFICATION.md) for exact
+baseline checks, limitations and physical qualification gates.
