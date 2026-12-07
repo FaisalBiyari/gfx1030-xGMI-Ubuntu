@@ -121,9 +121,10 @@ bash -n scripts/build-kernel.sh
 Build the exact pinned Ubuntu source 7.0.0-44.44 in a fresh workspace.
 Keep the complete build log and provenance. The VM tests compile
 extracted C with mock PCI objects, not a real kernel or DMA path.
-Installer/GRUB safety is a separate correction. Skip the existing ACS
-configuration with --no-p2p during guest tests; this does not undo prior
-overrides. Do not automatically promote a trial kernel.
+Installer/GRUB safety is a separate correction. Installation never applies
+ACS overrides, and the native planner refuses guests. Retire earlier
+persistent overrides using the [ACS migration guide](ACS-QUALIFICATION.md).
+Do not automatically promote a trial kernel.
 
 ## Physical test matrix
 
