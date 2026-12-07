@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Real synthetic Debian packages; no host installation or boot mutation."""
+import hashlib
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import package_integrity as p
+
+ABI = p.DEFAULT_ABI
+KREL, VERSION, EXPECTED = p.bundle_spec(ABI)
+CONFIG = '''CONFIG_IOMMU_SUPPORT=y
+CONFIG_INTEL_IOMMU=y
+CONFIG_AMD_IOMMU=y
+CONFIG_IRQ_REMAP=y
+CONFIG_IOMMU_DEFAULT_DMA_STRICT=y
+CONFIG_CMDLINE=""
+'''
+
+
+class Integrity(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.work = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.work.name)
+        cls.good = cls.root / 'good'
+        cls.good.mkdir()
+        for name, (pkg, arch) in EXPECTED.items():
+            cls.make_deb(cls.good / name, pkg, arch, VERSION)
+        cls.digest = p.seal(cls.good, ABI)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.work.cleanup()
+
+    @classmethod
+    def make_deb(cls, path, pkg, arch, version, config=CONFIG, depends=''):
+        with tempfile.TemporaryDirectory(dir=cls.root) as tmp:
+            root = Path(tmp)
+            (root / 'DEBIAN').mkdir()
+            control = f'Package: {pkg}\nSource: linux\nVersion: {version}\nArchitecture: {arch}\nMaintainer: Test <test@example.invalid>\nInstalled-Size: 1\nDescription: synthetic fixture\n'
+            if depends:
+                control += 'Depends: ' + depends + '\n'
+            (root / 'DEBIAN/control').write_text(control)
+            if pkg.startswith('linux-image-unsigned-'):
+                (root / 'boot').mkdir()
+                (root / 'boot' / ('config-' + KREL)).write_text(config)
+            subprocess.run(['dpkg-deb', '--build', str(root), str(path)], check=True, stdout=subprocess.DEVNULL)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(dir=self.root)
+        self.addCleanup(self.tmp.cleanup)
+        self.src = Path(self.tmp.name) / 'source'
+        shutil.copytree(self.good, self.src)
+        self.dest = Path(self.tmp.name) / 'stage'
+        self.dest.mkdir(mode=0o700)
+
+    def verify(self, digest=None):
+        return p.stage_bundle(self.src, self.dest, ABI, digest or self.digest)
+
+    def reseal(self):
+        (self.src / 'SHA256SUMS').unlink()
+        data = ''.join(f'{hashlib.sha256((self.src / n).read_bytes()).hexdigest()}  {n}\n' for n in sorted(EXPECTED)).encode()
+        (self.src / 'SHA256SUMS').write_bytes(data)
+        return hashlib.sha256(data).hexdigest()
+
+    def test_valid_bundle_and_staging_isolation(self):
+        self.assertEqual(self.verify(), KREL)
+        name = next(iter(EXPECTED))
+        original = (self.dest / name).read_bytes()
+        (self.src / name).write_bytes(b'tampered later')
+        self.assertEqual((self.dest / name).read_bytes(), original)
+
+    def test_legacy_manifest_filename_only(self):
+        (self.src / 'SHA256SUMS').rename(self.src / 'SHA256SUMS.txt')
+        self.verify()
+
+    def test_missing_and_duplicate_manifest(self):
+        manifest = self.src / 'SHA256SUMS'
+        manifest.rename(self.src / 'saved')
+        with self.assertRaises(ValueError): self.verify()
+        (self.src / 'saved').rename(manifest)
+        shutil.copyfile(manifest, self.src / 'SHA256SUMS.txt')
+        with self.assertRaises(ValueError): self.verify()
+
+    def test_wrong_trusted_digest(self):
+        with self.assertRaises(ValueError): self.verify('0' * 64)
+
+    def test_tampered_package(self):
+        name = next(iter(EXPECTED))
+        with (self.src / name).open('ab') as f: f.write(b'bad')
+        with self.assertRaises(ValueError): self.verify()
+
+    def test_extra_or_missing_package(self):
+        extra = self.src / 'extra.deb'
+        extra.write_bytes(b'bad')
+        with self.assertRaises(ValueError): self.verify()
+        extra.unlink()
+        (self.src / next(iter(EXPECTED))).unlink()
+        with self.assertRaises(ValueError): self.verify()
+
+    def test_symlink_and_fifo_rejected(self):
+        name = next(iter(EXPECTED))
+        (self.src / name).unlink()
+        (self.src / name).symlink_to(self.good / name)
+        with self.assertRaises(OSError): self.verify()
+        (self.src / name).unlink()
+        import os
+        os.mkfifo(self.src / name)
+        with self.assertRaises(ValueError): self.verify()
+
+    def test_manifest_entries(self):
+        data = (self.src / 'SHA256SUMS').read_bytes()
+        for changed in (data + data.splitlines()[0] + b'\n', b'0'*64 + b'  ../bad.deb\n',
+                        data.splitlines()[0] + b'\n', data.replace(b'  ', b'  /', 1)):
+            with self.subTest(changed=changed[:80]), self.assertRaises(ValueError):
+                p.parse_manifest(changed, EXPECTED, hashlib.sha256(changed).hexdigest())
+
+    def test_metadata_not_filename(self):
+        name, (pkg, arch) = next(iter(EXPECTED.items()))
+        for wrong_pkg, wrong_arch, wrong_version in ((pkg+'-other', arch, VERSION), (pkg, 'amd64', VERSION), (pkg, arch, VERSION+'1')):
+            self.make_deb(self.src / name, wrong_pkg, wrong_arch, wrong_version)
+            with tempfile.TemporaryDirectory(dir=self.root) as stage, self.assertRaises(ValueError):
+                p.stage_bundle(self.src, Path(stage), ABI, self.reseal())
+
+    def test_unsafe_target_config(self):
+        name, (pkg, arch) = next((n, v) for n, v in EXPECTED.items() if v[0].startswith('linux-image-unsigned-'))
+        self.make_deb(self.src / name, pkg, arch, VERSION, CONFIG.replace('DMA_STRICT', 'PASSTHROUGH'))
+        with self.assertRaises(ValueError): self.verify(self.reseal())
+
+    def test_abi_boundaries(self):
+        for abi in ('4344', '44', '9999', '4345;bad', '04345'):
+            with self.assertRaises(ValueError): p.bundle_spec(abi)
+        self.assertEqual(p.bundle_spec('4999')[0], '7.0.0-4999-generic')
+
+    def test_private_stage_required(self):
+        self.dest.chmod(0o755)
+        with self.assertRaises(ValueError): self.verify()
+        self.dest.chmod(0o700)
+        (self.dest / 'old').touch()
+        with self.assertRaises(ValueError): self.verify()
+
+    def test_secure_boot_states(self):
+        root = Path(self.tmp.name) / 'fake-root'
+        (root / 'proc').mkdir(parents=True)
+        cmd = root / 'proc/cmdline'
+        cmd.write_text('quiet')
+        self.assertEqual(p.secure_boot(root), 'legacy-BIOS-candidate')
+        efi = root / 'sys/firmware/efi/efivars'
+        efi.mkdir(parents=True)
+        var = efi / 'SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c'
+        with self.assertRaises(OSError): p.secure_boot(root)
+        for value in (b'\x07\0\0\0\x01', b'bad'):
+            var.write_bytes(value)
+            with self.assertRaises(ValueError): p.secure_boot(root)
+        var.write_bytes(b'\x07\0\0\0\x00')
+        self.assertEqual(p.secure_boot(root), 'UEFI-Secure-Boot-off')
+        cmd.write_text('efi=noruntime')
+        with self.assertRaises(ValueError): p.secure_boot(root)
+
+    def test_apt_exact_plan(self):
+        good = '\n'.join(f'{action} {pkg} ({VERSION} local-deb [{arch}])' for action in ('Inst','Conf') for pkg, arch in EXPECTED.values())
+        p.check_simulation(good, EXPECTED, VERSION)
+        for bad in (good + '\nRemv unrelated [1]', good + '\nInst extra (1 local-deb [amd64])', good.replace(VERSION, 'old', 1), good.split('\n',1)[1]):
+            with self.assertRaises(ValueError): p.check_simulation(bad, EXPECTED, VERSION)
+
+    def test_narrow_dependency_rewrite(self):
+        base = f'Package: linux-modules-{KREL}\nVersion: {VERSION}\nArchitecture: amd64\n'
+        zfs = f'linux-main-modules-zfs-{KREL}'
+        video = f'linux-main-modules-v4l2loopback-{KREL}'
+        ctl = base + f'Depends: wireless-regdb, {zfs} (= {VERSION}),\n {video}, libc6 (>= 2) | other\nDescription: test\n'
+        new, removed = p.strip_dependencies(ctl, ABI)
+        self.assertEqual(removed, [zfs, video])
+        self.assertIn('Depends: wireless-regdb, libc6 (>= 2) | other\n', new)
+        for bad in (zfs+' | alternative', zfs+' (= wrong)', 'linux-main-modules-unknown-'+KREL, zfs+', '+zfs):
+            with self.assertRaises(ValueError): p.strip_dependencies(base+'Depends: '+bad+'\n', ABI)
+
+    def test_real_apt_simulation(self):
+        if not shutil.which('apt-get'):
+            self.skipTest('apt-get unavailable')
+        result = p.run(['apt-get', '-s', '--no-remove', '--no-download', '--no-install-recommends', 'install', *[str(self.good / n) for n in EXPECTED]])
+        p.check_simulation(result, EXPECTED, VERSION)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
