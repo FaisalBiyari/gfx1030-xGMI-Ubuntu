@@ -140,6 +140,41 @@ class Evidence(unittest.TestCase):
         self.assertEqual(h.pair_evidence(d['0000:01:00.0'],d['0000:02:00.0']), 'reported-shared-hive')
         self.assertNotEqual(h.pair_evidence(d['0000:01:00.0'],d['0000:03:00.0']), 'reported-shared-hive')
 
+    def test_checked_in_expectation_examples(self):
+        examples = Path(__file__).resolve().parents[1] / 'examples'
+        standalone = h.load_expected(examples / 'hardware-standalone-v620.json')
+        mixed = h.load_expected(examples / 'hardware-independent-hives.json')
+        self.assertEqual(standalone['release'], REL)
+        self.assertEqual(mixed['release'], REL)
+        self.assertEqual(len(standalone['gpus']), 1)
+        self.assertEqual(standalone['hives'], [])
+        self.assertEqual(len(mixed['gpus']), 5)
+        self.assertEqual(sorted(map(len, mixed['hives'])), [2, 2])
+
+    def test_checked_in_standalone_matches_synthetic_evidence(self):
+        profile = h.load_expected(Path(__file__).resolve().parents[1] /
+                                  'examples/hardware-standalone-v620.json')
+        self.gpu(1, V620, size=256*1024**2, visible=256*1024**2)
+        devices, nodes = self.collect()
+        h.check_inventory(devices, nodes, profile)
+        self.assertEqual(self.invoke(['--expect', str(Path(__file__).resolve().parents[1] /
+                         'examples/hardware-standalone-v620.json')])[0], 0)
+
+    def test_checked_in_independent_hives_match_synthetic_evidence(self):
+        profile_path = Path(__file__).resolve().parents[1] / 'examples/hardware-independent-hives.json'
+        profile = h.load_expected(profile_path)
+        for i in range(1, 5):
+            self.gpu(i)
+        self.gpu(5, V620)
+        self.hive([1, 2], 100)
+        self.hive([3, 4], 200)
+        devices, nodes = self.collect()
+        h.check_inventory(devices, nodes, profile)
+        self.assertEqual(self.invoke(['--expect', str(profile_path)])[0], 0)
+        profile['hives'] = [list(profile['gpus'])[:4]]
+        with self.assertRaises(ValueError):
+            h.check_inventory(devices, nodes, profile)
+
     def test_wrong_hive_partition(self):
         for i in range(1,5):
             self.gpu(i)
