@@ -12,7 +12,7 @@ import re
 import subprocess
 import sys
 
-from iommu_policy import check_options as check_iommu_options, audit_loaded_modules
+from iommu_policy import check_options as check_iommu_options, audit_loaded_modules, audit_boot_sources
 
 BDF = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]$")
 REDIR = ("ReqRedir", "CmpltRedir", "EgressCtrl")
@@ -380,6 +380,7 @@ def main():
         print("ACS_BOOT_SOURCES=NO_KNOWN_OVERRIDE (not attestation)")
         return
     native_check()
+    audit_boot_sources(Path('/'))
     audit_loaded_modules(Path('/'))
     devices = inventory(Path("/sys/bus/pci/devices"))
     check_host_ownership(devices)
