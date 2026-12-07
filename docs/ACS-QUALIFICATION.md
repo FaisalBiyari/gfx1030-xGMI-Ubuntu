@@ -27,6 +27,14 @@ unreadable configuration and groups escaping scope are excluded from
 relaxation. The checks are deliberately conservative: missing evidence is
 not permission to relax ACS.
 
+The ACS planner also shares the Correction 7 IOMMU policy parser and
+audits known persistent IOMMU/VFIO settings and loaded unsafe VFIO
+parameters. Preserve translated DMA; do not enable global identity DMA,
+disable translation or weaken interrupt remapping to qualify a trial.
+See [IOMMU qualification](IOMMU-QUALIFICATION.md). The historical V620
+per-device identity-domain recipe is not eligible under the current
+translated endpoint policy.
+
 ## Retire legacy persistent configuration
 
 Before any package install or trial, review the old configuration from
