@@ -45,13 +45,18 @@ def load_series(patches):
         if path in sums or not re.fullmatch(r"[0-9a-f]{64}", checksum):
             raise ValueError("invalid or duplicate checksum entry")
         sums[path] = checksum
+    manifest = safe_path(patches, "pci-series.txt")
+    if digest(manifest) != sums.get("pci-series.txt"):
+        raise ValueError("PCI series manifest checksum missing or incorrect")
     series = []
     seen = set()
-    for line in (patches / "pci-series.txt").read_text().splitlines():
+    identities = set()
+    for line in manifest.read_text().splitlines():
         identity, name = line.split()
-        if name in seen:
+        if name in seen or identity in identities:
             raise ValueError(f"duplicate series entry: {name}")
         seen.add(name)
+        identities.add(identity)
         p = safe_path(patches, name)
         if digest(p) != sums.get(name):
             raise ValueError(f"checksum missing or incorrect: {name}")
@@ -110,6 +115,7 @@ def apply_series(source, patches, check=False):
             if any(digest(p) != after[f] for f, p in originals.items()):
                 raise ValueError("copy-back verification failed; discard build workspace")
         return {"mode": "check" if check else "apply", "patches": records,
+                "manifest_sha256": digest(patches / "pci-series.txt"),
                 "before": before, "after": after}
 
 def main():
