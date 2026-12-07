@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- Correction 9: add stable GRUB entry and boot-file validation, conservative
+  saved-default layout checks and a persistent root-private boot journal.
+  Require an observed known-good one-shot boot before package installation;
+  record install intent and verify the saved fallback after hooks.
+- Provide separate trial scheduling, trial confirmation, promotion with
+  operator-approved qualification receipt, rollback and journal archival.
+  Preserve both kernels and never reboot automatically. Reject unexpected
+  boot identity, configuration, entry or environment changes. Add 14
+  synthetic regression tests and the GRUB qualification guide. Actual GRUB,
+  package-hook and boot/recovery qualification remain pending.
 - Correction 8: require a trusted SHA-256 of the exact five-package checksum
   manifest, validate pinned ABI/version, architecture, control metadata and
   required payloads, and install only from private staging. Check the modules
@@ -11,8 +21,8 @@
   and request the Ubuntu companion-dependency build switch rather than
   repacking finished archives. Add package qualification and 24 synthetic
   regression tests, including fail-closed storage evidence and omitted
-  companion module checks. Explicit boot scheduling and promotion remain disabled
-  pending Correction 9. Full pinned build, real installation and hook/boot
+  companion module checks. Boot management is separate (Correction 9).
+  Full pinned build, real installation and hook/boot
   recovery qualification remain pending; historical releases unchanged.
 - Correction 7: preserve translated default DMA and add a read-only IOMMU
   baseline audit. Reject known unsafe or ambiguous boot and VFIO options,
