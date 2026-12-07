@@ -146,7 +146,9 @@ if [[ ! -d "$WORK/pristine" ]]; then
   for f in drivers/pci/setup-bus.c drivers/pci/setup-res.c drivers/pci/probe.c \
            kernel/resource.c drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c \
            drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c \
-           drivers/gpu/drm/amd/amdgpu/amdgpu_xgmi.c drivers/pci/p2pdma.c; do
+           drivers/gpu/drm/amd/amdgpu/amdgpu_xgmi.c drivers/pci/p2pdma.c \
+           drivers/gpu/drm/amd/pm/swsmu/smu11/sienna_cichlid_ppt.c \
+           drivers/gpu/drm/amd/pm/swsmu/inc/amdgpu_smu.h; do
     mkdir -p "$WORK/pristine/$(dirname $f)"; cp "$f" "$WORK/pristine/$f"
   done
 fi
@@ -176,17 +178,35 @@ python3 "$HERE/apply-pci-series.py" --source "$SRC" --patch-dir "$PATCH_DIR_REPO
 ok 'PCI series staged, applied and byte-verified'
 
 # ------------------------------------------------ V620 powercap floor -------
-banner 'V620 min-power floor (patched only for 1002:73a1:1002:0e34)'
+banner 'V620 experimental minimum PPT range (driver-load opt-in, default off)'
 PPTC=drivers/gpu/drm/amd/pm/swsmu/smu11/sienna_cichlid_ppt.c
-if grep -q 'sienna_cichlid_v620_min_powercap_fix' "$PPTC"; then
-  info 'powercap floor already present'
-else
-  patch -p1 --dry-run -N -s -i "$PATCH_DIR_REPO/suite/v620-powercap-min-120W.patch" >/dev/null ||
-    die 'V620 powercap patch does not apply cleanly (drift?) — refusing to guess'
-  patch -p1 -N -s -i "$PATCH_DIR_REPO/suite/v620-powercap-min-120W.patch"
-  grep -q 'sienna_cichlid_v620_min_powercap_fix' "$PPTC" || die 'powercap marker missing after apply'
-fi
-ok 'V620 powercap floor in place (other boards unaffected: PCI-ID gated)'
+SMUH=drivers/gpu/drm/amd/pm/swsmu/inc/amdgpu_smu.h
+V620_PATCH="$PATCH_DIR_REPO/suite/v620-powercap-min-120W.patch"
+V620_STAGE=$(mktemp -d "$WORK/v620-stage.XXXXXXXX")
+(
+  cd "$V620_STAGE" || die 'V620 staging directory unavailable'
+  git init -q || die 'V620 staging init failed'
+  for f in "$PPTC" "$SMUH"; do
+    mkdir -p "$(dirname "$f")" || die 'V620 staging mkdir failed'
+    cp "$SRC/$f" "$f" || die 'V620 staging copy failed'
+  done
+  git apply --check "$V620_PATCH" ||
+    die 'V620 patch does not apply cleanly; discard old or partial workspace'
+  git apply "$V620_PATCH" || die 'V620 patch apply failed'
+  git apply --reverse --check "$V620_PATCH" || die 'V620 reverse verification failed'
+  grep -Fq 'module_param_named(v620_min_powercap_120w, v620_min_powercap_120w, uint, 0444);' "$PPTC" ||
+    die 'V620 read-only opt-in missing'
+  grep -Fq '.set_power_limit = sienna_cichlid_v620_set_power_limit,' "$PPTC" ||
+    die 'V620 guarded setter missing'
+  grep -Fq 'bool v620_min_powercap_override;' "$SMUH" ||
+    die 'V620 per-device state missing'
+) || { rm -rf -- "$V620_STAGE"; die 'V620 patch staging failed'; }
+for f in "$PPTC" "$SMUH"; do
+  cp "$V620_STAGE/$f" "$SRC/$f" || die 'V620 copy-back failed; discard source workspace'
+  cmp -s "$V620_STAGE/$f" "$SRC/$f" || die 'V620 copy-back verification failed'
+done
+rm -rf -- "$V620_STAGE"
+ok 'V620 range patch verified (default off; no cap automatically applied)'
 
 # -------------------------------------------------- VM P2PDMA guest support -
 banner 'P2PDMA policy (explicit VM and native GPU pairs)'
@@ -357,7 +377,7 @@ ok 'deps stripped for custom ABI'
   echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"
   echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
   echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
-  echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"; echo "p2pdma_vm_guest=explicit_boot_bound_pairs"; echo "p2pdma_bare_force=explicit_native_gpu_pairs"
+  echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=experimental_opt_in_default_off"; echo "p2pdma_vm_guest=explicit_boot_bound_pairs"; echo "p2pdma_bare_force=explicit_native_gpu_pairs"
 } > "$OUT/MANIFEST.txt"
 ok "$found debs + SHA256SUMS + MANIFEST.txt in $OUT"
 echo; echo "DONE. Install on the same-class machine:"
