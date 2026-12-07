@@ -34,38 +34,50 @@ These changes have mock-register regression coverage, not yet a completed
 Ubuntu kernel compile or physical hardware qualification. See
 [XGMI-QUALIFICATION.md](XGMI-QUALIFICATION.md).
 
-## 2. 32 GiB Resizable BAR behind PCIe switches
+## 2. Large Resizable BARs behind PCIe switches
 
-Each die reserves a 32 GiB prefetchable framebuffer BAR. The Ubuntu 26.04
-kernel carries upstream commit `3958bf16e2fe` ("PCI: Stop over-estimating
-bridge window size"), which accumulates child sizes in `pbus_size_mem()` as:
+A W6800X Duo die may require a 32 GiB prefetchable BAR; the actual BAR
+requirement is hardware-dependent. The Linux 7.0 PCI bridge sizing code
+introduced by `3958bf16e2fe` uses:
 
 ```c
 size += max(r_size, align);
 ```
 
-For leaf BARs this is exact. For child *bridge windows* — whose size is
-arbitrary while their alignment is that of the largest BAR downstream — the
-resulting window is under-sized, and descending-alignment placement leaves
-holes. Concrete case: two child windows of `32 GiB + 2 MiB` with 32 GiB
-alignment require a 96 GiB span; the kernel reserves 64 GiB. The second die of
-every Duo then fails deterministically:
+This can undercount gaps between composite child bridge windows. In a
+simple descending-alignment layout, two child windows each 32 GiB + 2 MiB
+with 32 GiB alignment need a span of 96 GiB + 2 MiB from an aligned start,
+while the original sum is 64 GiB + 4 MiB.
 
-```
-pci 0000:XX:00.0: bridge window [mem size 0x180200000 64bit pref]: can't assign; no space
-```
-
-The suite applies the corrective line:
+The unreleased development suite preserves the local conservative padding
+workaround as a standalone checksummed patch:
 
 ```c
-size += ALIGN(r_size, align);
+size += ALIGN(max(r_size, align), align);
 ```
 
-This is a no-op for leaf BARs and restores correct span reservation for
-children with non-integral alignment. It accompanies 10 individually merged
-upstream PCI resource fixes collected in `patches/upstream/`
-(verified-applied or already present at build time; see `AGENT.md` for the
-full provenance chain).
+This example reserves 128 GiB, more than the minimum needed. This is
+deliberately conservative, not an optimal placement algorithm; it can
+reject a topology that would fit with tighter packing. Ordinary power-of-two
+BAR sizes with matching alignment are unchanged. Zero/non-power-of-two
+alignment is rejected before bit scanning, and the alignment order uses
+`__ffs64`. The upstream limits on supported alignment orders remain.
+
+The 11 upstream patches are ordered by full commit identity in
+`patches/pci-series.txt`. The last upstream commit, [8cb081667377](https://github.com/torvalds/linux/commit/8cb081667377709f4924ab6b3a88a0d7a761fe91),
+corrects head-alignment accounting so composite resources do not count as
+head-fill atoms. The local patch follows it. The builder checks checksums,
+stages the whole PCI series separately, checks forward/reverse applicability
+at each step, and copies changed files into the source tree only after the
+whole series validates. It records pre/post file digests and patch status
+in `PCI-SERIES.json`. Reuse of a partially or previously patched tree may
+be rejected; use a fresh pinned workspace.
+
+Optional/hotplug resource sizing and the general upstream placement
+algorithm are not redesigned by this patch. No host MMIO capacity is
+created; actual aperture exhaustion must remain an allocation failure.
+Full compilation and hardware qualification are required. See
+[PCI-QUALIFICATION.md](PCI-QUALIFICATION.md).
 
 ## 3. Package normalization
 

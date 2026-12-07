@@ -11,13 +11,13 @@ Resizable BAR. This kernel restores both:
 
 - **XGMI hive** — candidate support for Apple Radeon Pro W6800X / W6800X Duo and W6900X MPX GPUs with active Infinity Fabric links (jumper or bridge). The development patch validates fabric geometry and hive membership; gfx1030 alone does not establish XGMI capability. Other Navi 21 cards use the PCIe path.
 - **32 GiB ReBAR** — full framebuffer aperture on every die, cold boot and warm reboot, specific for Duo MPX GPUs
-- **PCI resource fixes** — 10 upstream bridge-window commits plus the corrective sizing line
+- **PCI resource fixes** — 11 upstream bridge-window/resource commits plus the checksummed local conservative sizing patch (see [PCI qualification](docs/PCI-QUALIFICATION.md))
 - **GPU peer-to-peer over PCIe** — direct peer transfers for multi-GPU configurations without Infinity Fabric links, such as the Radeon Pro V620 (ACS redirection configured automatically at install, per detected topology)
 - **V620 power flexibility** — the kernel accepts power limits down to 120 W on the V620 reference board instead of the VBIOS-locked 250 W floor (matched by PCI subsystem ID; no other board is affected)
 
 ## Installation
 
-**Development status:** the source on `main` contains unreleased XGMI safety changes.
+**Development status:** the source on `main` contains unreleased XGMI and PCI resource-allocation changes.
 Existing v1.3.0 binaries are unchanged and do not contain these changes.
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See

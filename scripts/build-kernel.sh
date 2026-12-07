@@ -12,12 +12,12 @@
 #                    gmc_v10_0 XGMI enablement, gfxhub framebuffer aperture,
 #                    hive node discovery + function-table hook.
 #   2. PCI chain   — 11 upstream bridge-window/resource-allocation fixes
-#                    (pinned torvalds/linux commit SHAs, vendored in patches/).
+#                    (full torvalds/linux commit SHAs in patches/pci-series.txt).
 #   3. ALIGN fix   — pbus_size_mem(): pad mandatory composite windows with
 #                    ALIGN(max(r_size, align), align) (N. Britton's analysis
 #                    for commit 3958bf16e2fe, first shipped in Linux 7.0).
-#                    Without it, the second die of every dual-die GPU behind
-#                    the MPX switches deterministically loses its 32 GiB BAR.
+#                    Conservatively pads nested windows; can over-reserve
+#                    MMIO. Physical allocation and boot tests are required.
 #
 # Build host requirements: Ubuntu 26.04 (resolute) amd64, ~50 GiB free disk,
 # sudo (build deps only). Bare-metal, VM, or container all fine. This script

@@ -34,12 +34,16 @@ addresses, or paths appear here.
 - `patches/suite/iflb-xgmi-hive.patch` — generated as the exact diff of the
   patched tree against the pristine `orig.tar.gz` files (`linux-7.0/...` is
   the tarball root; note: `linux-7.0`, not `linux-7.0.0`).
-- `patches/upstream/*.patch` — fetched from torvalds/linux by full commit SHA
-  (the 10 IDs are pinned in `scripts/build-kernel.sh`); `sha256sum -c` gate at
-  every build. One of the ten (`edfaa81d...`) was already present in the
-  Ubuntu 44 base; the suite records `ALREADY_PRESENT` instead of failing.
-- Alignment fix — applied by the builder with a source-drift guard; the
-  upstream lineage is documented in "References" below.
+- `patches/upstream/*.patch` — eleven upstream commit bodies verified against
+  torvalds/linux; full identities/order pinned in `patches/pci-series.txt`.
+  The additional `8cb081667377...` fixes head-fill accounting. The historical
+  Ubuntu 44 base had `edfaa81d...` already present. Staging verifies forward
+  or reverse applicability in order; overlapping later patches can prevent
+  reruns on a fully patched tree, so use fresh source.
+- Alignment fix — `patches/suite/pci-child-window-align.patch`, checksummed
+  and staged after the upstream chain. It retains conservative padding and
+  rejects invalid alignment before bit scanning. `PCI-SERIES.json` records
+  patch statuses, hashes and source-file digests.
 
 ### Scripting pitfalls found and handled
 - `set -e` + command substitution: a failing `grep` inside
@@ -100,9 +104,10 @@ addresses, or paths appear here.
   hardware-validated on V620 silicon within this project's test scope; the
   change is inert on every other board (exact 4-tuple PCI match).
 
-- The 10-commit PCI chain + one-line alignment correction is a stopgap until
-  upstream's general placement rework merges; expect churn and re-validate
-  when re-basing.
+- Correction 2: the 11-commit PCI chain plus conservative local alignment
+  patch remains a stopgap, not a general placement rewrite. It can reserve
+  more MMIO than necessary; optional/hotplug sizing and real exhaustion
+  behavior require qualification. See `docs/PCI-QUALIFICATION.md`.
 - `verify-kernel.sh` BAR check uses lspci text parsing; exotic locales or
   busybox-ish `lspci` builds may need adjustment.
 - Custom ABIs are deliberately `apt-mark hold`-ed: security updates to the

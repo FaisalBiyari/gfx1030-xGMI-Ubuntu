@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Correction 2: add upstream PCI commit 8cb081667377 (head alignment for
+  composite resources); retain the conservative large-BAR workaround as a
+  checksummed patch and validate alignment before bit scanning.
+- Stage the ordered full-SHA PCI series before changing the source, verify
+  its manifest and file digests, and emit PCI-SERIES.json. Add executable
+  arithmetic/staging regression tests and a hardware qualification plan.
 - Correction 1: restrict Navi 21 XGMI discovery to Apple MPX candidates,
   validate active fabric geometry and local VRAM, reject inconsistent or
   duplicate hive membership, and require actual shared hive registration.
