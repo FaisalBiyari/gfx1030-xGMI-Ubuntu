@@ -6,6 +6,8 @@ on:
       - '.github/workflows/hip-compile.yml'
       - 'validation/p2p_hip.cpp'
       - 'validation/p2p_pattern.hpp'
+      - 'validation/rccl_worker.cpp'
+      - 'validation/collective_oracle.hpp'
 permissions:
   contents: read
 jobs:
@@ -21,20 +23,26 @@ jobs:
         run: |
           set -Eeuo pipefail
           git rev-parse HEAD
-          git hash-object validation/p2p_hip.cpp validation/p2p_pattern.hpp
+          git hash-object validation/p2p_hip.cpp validation/p2p_pattern.hpp validation/rccl_worker.cpp validation/collective_oracle.hpp
           image=ubuntu:resolute-20261105.1@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
           docker pull "$image"
           docker image inspect --format '{{index .RepoDigests 0}}' "$image"
           docker run --rm --security-opt=no-new-privileges --mount "type=bind,src=$PWD/validation,dst=/source,readonly" "$image" bash -ec '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
-            apt-get install -y --no-install-recommends hipcc=7.1.1+dfsg-0ubuntu1
-            dpkg-query -W hipcc libamdhip64-dev clang-21 rocm-device-libs-21
+            apt-get install -y --no-install-recommends hipcc=7.1.1+dfsg-0ubuntu1 librccl-dev
+            dpkg-query -W hipcc libamdhip64-dev clang-21 rocm-device-libs-21 librccl-dev
             hipcc --version
             HIP_PLATFORM=amd hipcc -std=c++17 -O2 --offload-arch=gfx1030 -x hip /source/p2p_hip.cpp -o /tmp/p2p-hip
             test -s /tmp/p2p-hip
             readelf -h /tmp/p2p-hip
             readelf -SW /tmp/p2p-hip
             sha256sum /tmp/p2p-hip
-            echo "HIP_COMPILE=PASS; GPU_EXECUTION=NOT_TESTED"
+            HIP_PLATFORM=amd hipcc -std=c++17 -O2 --offload-arch=gfx1030 -x hip /source/rccl_worker.cpp -lrccl -o /tmp/rccl-worker
+            test -s /tmp/rccl-worker
+            readelf -h /tmp/rccl-worker
+            readelf -SW /tmp/rccl-worker
+            readelf -d /tmp/rccl-worker
+            sha256sum /tmp/rccl-worker
+            echo "HIP_COMPILE=PASS; RCCL_COMPILE=PASS; GPU_EXECUTION=NOT_TESTED"
           '
