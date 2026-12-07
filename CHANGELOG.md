@@ -1,6 +1,22 @@
 # Changelog
 
 ## Unreleased
+- Correction 11: replace heuristic kernel and P2P verdicts with shared
+  read-only explicit-inventory evidence checks. Validate exact running
+  release, package/config/module metadata, PCI identity, assigned BAR
+  geometry, VRAM, KFD identity, reciprocal registered hive membership,
+  geometry logs and stable repeated inventory. Report missing evidence,
+  policy failures and experimental options separately. No universal
+  four-node hive or 32 GiB BAR requirement remains.
+- Require a reviewed expectation JSON for metadata PASS. Return 1 for
+  failure and 2 for incomplete evidence; the P2P wrapper never certifies
+  transfers and reports NOT_TESTED unless metadata fails. Retire the
+  global BAR/hive overrides; --strict remains a compatibility no-op.
+- Add standalone V620 and independent-hive example profiles, regression
+  coverage and the hardware qualification guide. GitHub Actions run
+  47893216940 passed six synthetic suites (103 tests, including 26
+  hardware tests). Actual kernel build, boot, driver integration, physical
+  qualification and numerical peer transfers remain unverified.
 - Correction 10: replace the disabled all-in-one installer body with an
   inert retirement notice; preserve its original implementation in Git
   history. No project systemd promotion service is installed or enabled.
