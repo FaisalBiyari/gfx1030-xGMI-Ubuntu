@@ -83,6 +83,18 @@ sudo python3 scripts/iommu_policy.py --check-install
 sudo bash scripts/configure-gpu-p2p.sh --check-clean
 ```
 
+Before the fallback probe or package staging, review
+[legacy migration](LEGACY-MIGRATION.md) and run:
+
+```bash
+sudo python3 scripts/legacy_policy.py --check-clean
+```
+
+The installer refuses known legacy units, helper references, pending
+state and unavailable systemd evidence. It never retires those
+artifacts automatically. Resolve conflicts using the maintenance
+console and preserve the known-good boot path.
+
 First complete the known-good one-time boot probe and confirmation in
 [GRUB qualification](GRUB-QUALIFICATION.md). The installer refuses to
 start without that journal. The install-only command, for an independently
