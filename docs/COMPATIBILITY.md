@@ -28,6 +28,16 @@ replacement is a separate release-readiness correction.
 
 ## Development package eligibility
 
+Existing installations must retire legacy first-boot promotion services,
+bare-metal P2P automation, helpers and pending state before installation
+or managed boot operations. A live, inspectable systemd manager is
+required by the read-only migration audit. The retired all-in-one
+installer is not an alternative, including for build-only operations.
+See [legacy migration](LEGACY-MIGRATION.md). Actual systemd migration
+on Ubuntu 26.04 remains unqualified; a clean audit is not proof of
+absence of arbitrary local automation.
+
+
 Only the exact approved five-package development bundle for a fresh
 ABI 4345 through 4999 is eligible for the current installer. Historical
 release ABIs are not accepted. Detected ZFS mounts or configured ZFS
