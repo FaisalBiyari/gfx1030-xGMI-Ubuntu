@@ -93,6 +93,19 @@ addresses, or paths appear here.
 
 ## Known issues and open questions
 
+- Correction 9 (unreleased): `scripts/grub_policy.py` verifies saved-default
+  semantics, stable advanced IDs, boot paths, filesystem UUID and exact
+  running arguments; only reviewed plain ext4 GRUB layouts are supported.
+  `scripts/boot_state.py` stores a root-private fsync/rename journal;
+  `scripts/manage_boot.py` manages a known-good one-shot probe, install
+  intent/confirmation, trial, explicit promotion, rollback and archival.
+  The installer and boot manager share a lock. Promotion requires a
+  matching operator qualification receipt; it is not hardware attestation.
+  No automatic reboot, kernel deletion, raw environment restoration or
+  global GRUB rewrite. Full bootloader, package hook and recovery testing
+  remain pending. See `docs/GRUB-QUALIFICATION.md` and
+  `tests/test-grub-policy.py` (14 synthetic tests).
+
 - Correction 8 (unreleased): the installer requires an independently
   trusted SHA-256 of exactly one checksum manifest for five exact
   development packages, a single ABI/version, matching control metadata
@@ -103,7 +116,8 @@ addresses, or paths appear here.
   incomplete dpkg state, pending boot trial and unexpected APT actions.
   Verify installed metadata, target boot files, AMDGPU and package holds.
   APT simulation is not atomic; package hooks may change boot state.
-  Explicit trial/default modes are disabled pending Correction 9.
+  The separate managed boot workflow requires a known-good probe and
+  journal before installation; no automatic reboot or promotion.
   Tests: `python3 tests/test-package-integrity.py`. See
   `docs/PACKAGE-QUALIFICATION.md`. Exact pinned build and actual package
   installation, hook behavior and recovery remain unqualified. A manifest
