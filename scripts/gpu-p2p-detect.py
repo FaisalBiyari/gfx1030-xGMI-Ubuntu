@@ -136,6 +136,9 @@ def check_cmdline(cmdline, expected=None):
             require(not set(token[6:].split(",")) & {"off", "soft", "pt"},
                     f"unqualified IOMMU policy: {token}")
     require(found == ([expected] if expected else []), "unexpected or duplicate ACS override")
+    # Linux parses comma-separated pci= suboptions; the ACS list itself uses semicolons.
+    require(not re.search(r"(?:^|\s)pci=[^\s]*disable_acs_redir=[^\s]*,[0-9a-fA-F]{4}:", cmdline),
+            "invalid comma-separated ACS list")
 
 
 @lru_cache(maxsize=None)
@@ -144,7 +147,8 @@ def read_config(bdf):
                             capture_output=True, text=True, timeout=15, env={"LC_ALL": "C"})
     require(result.returncode == 0 and result.stdout.startswith(bdf + " ")
             and not result.stderr and "<access denied>" not in result.stdout.lower()
-            and "<unreadable>" not in result.stdout.lower(), f"unreadable PCI config: {bdf}")
+            and "<unreadable>" not in result.stdout.lower()
+            and "<unknown>" not in result.stdout.lower(), f"unreadable PCI config: {bdf}")
     return result.stdout
 
 
@@ -183,6 +187,12 @@ def check_host_ownership(devices):
 def evaluate(root, devices, config):
     require(root in devices and devices[root].bridge, f"not a PCI bridge: {root}")
     children = [d for d in devices.values() if root in d.ancestry]
+    # External/hotplug paths cannot qualify merely by selecting a deeper root.
+    for a in devices[root].ancestry[:-1]:
+        ancestor = devices[a]
+        require(ancestor.driver in ("", "pcieport") and not ancestor.override,
+                f"non-native ancestor ownership: {a}")
+        config_state(ancestor, config)
     gpus = [d for d in children if d.gpu]
     require(len(gpus) >= 2, f"fewer than two GPUs under {root}")
     allowed_group = {d.bdf for d in children} | set(devices[root].ancestry[:-1])
