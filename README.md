@@ -12,16 +12,22 @@ Resizable BAR. This kernel restores both:
 - **XGMI hive** — candidate support for Apple Radeon Pro W6800X / W6800X Duo and W6900X MPX GPUs with active Infinity Fabric links (jumper or bridge). The development patch validates fabric geometry and hive membership; gfx1030 alone does not establish XGMI capability. Other Navi 21 cards use the PCIe path.
 - **32 GiB ReBAR** — full framebuffer aperture on every die, cold boot and warm reboot, specific for Duo MPX GPUs
 - **PCI resource fixes** — 11 upstream bridge-window/resource commits plus the checksummed local conservative sizing patch (see [PCI qualification](docs/PCI-QUALIFICATION.md))
-- **GPU peer-to-peer over PCIe** — direct peer transfers for multi-GPU configurations without Infinity Fabric links, such as the Radeon Pro V620 (ACS redirection configured automatically at install, per detected topology)
+- **GPU peer-to-peer over PCIe** — candidate direct peer transfers for configurations without Infinity Fabric links, such as Radeon Pro V620. The development guest exception is off by default and requires explicit host-qualified, identity-bound GPU pairs; see [VM qualification](docs/VM-P2PDMA-QUALIFICATION.md).
 - **V620 power flexibility** — the kernel accepts power limits down to 120 W on the V620 reference board instead of the VBIOS-locked 250 W floor (matched by PCI subsystem ID; no other board is affected)
 
 ## Installation
 
-**Development status:** the source on `main` contains unreleased XGMI and PCI resource-allocation changes.
+**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation and VM P2PDMA policy changes.
 Existing v1.3.0 binaries are unchanged and do not contain these changes.
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
-[the XGMI qualification plan](docs/XGMI-QUALIFICATION.md).
+the [XGMI](docs/XGMI-QUALIFICATION.md), [PCI](docs/PCI-QUALIFICATION.md) and
+[VM P2PDMA](docs/VM-P2PDMA-QUALIFICATION.md) qualification plans.
+
+For guest development tests, use a controlled one-time trial boot with a
+recovery console and skip existing ACS configuration (`--no-p2p`). This
+does not remove earlier ACS settings. Do not automatically promote the
+kernel: installer and GRUB safety still require separate review.
 
 ### Method 1 — release packages (recommended)
 
@@ -82,6 +88,7 @@ bash patches/suite/MacPro2019LocalAI-AllInOne-v07.sh --acs-report   # read-only 
 
 - `docs/TECHNICAL.md` — what the patches change and why
 - `docs/COMPATIBILITY.md` — supported hardware, VM notes, health checks
+- `docs/VM-P2PDMA-QUALIFICATION.md` — explicit guest-pair policy and host/guest qualification
 - `AGENT.md` — build environment notes, references, known issues
 - `CHANGELOG.md` — release baselines
 
