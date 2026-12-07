@@ -26,6 +26,31 @@ The existing general kernel verifier still assumes a four-node hive and
 standalone, PCIe-only or independent-hive configurations; its hardware-aware
 replacement is a separate release-readiness correction.
 
+## IOMMU and safe boot defaults
+
+- Preserve translated DMA on native systems. `iommu=nopt` or
+  `iommu.passthrough=0` selects translated default domains; neither
+  prevents protected VFIO assignment.
+- Mac Pro 2019: historical global `iommu=pt` and `iommu=off` caused
+  T2 storage failures. Do not use these flags, including on fallback
+  kernels. Visible Apple NVMe candidates require translated DMA group
+  evidence; absent storage is not qualified.
+- The development installer rejects known unsafe or ambiguous IOMMU
+  and VFIO settings and persistent experimental options. It never
+  changes these settings automatically. Its target-image gate accepts
+  translated strict or lazy compiled defaults, not identity DMA.
+- A guest need not expose a virtual IOMMU; its host must independently
+  qualify ownership, mappings and interrupt remapping. Containers and
+  uncertain virtualization environments are excluded from installation.
+
+Run the read-only preflight and review
+[IOMMU qualification](IOMMU-QUALIFICATION.md) before installation.
+The policy audit is not a physical DMA isolation test.
+
+```bash
+sudo python3 scripts/iommu_policy.py --check-install
+```
+
 ## Virtualization notes
 
 - Pass all dies of one hive to the same VM.
