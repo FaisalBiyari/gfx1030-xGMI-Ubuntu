@@ -8,6 +8,20 @@ on:
       - 'scripts/verify-kernel.sh'
       - 'scripts/verify-p2p.sh'
       - 'tests/test-hardware-verify.py'
+      - 'examples/hardware-*.json'
+      - 'scripts/legacy_policy.py'
+      - 'scripts/iommu_policy.py'
+      - 'scripts/gpu-p2p-detect.py'
+      - 'scripts/configure-gpu-p2p.sh'
+      - 'scripts/package_integrity.py'
+      - 'scripts/boot_state.py'
+      - 'scripts/grub_policy.py'
+      - 'scripts/manage_boot.py'
+      - 'tests/test-legacy-policy.py'
+      - 'tests/test-acs-policy.py'
+      - 'tests/test-iommu-policy.py'
+      - 'tests/test-package-integrity.py'
+      - 'tests/test-grub-policy.py'
 permissions:
   contents: read
 jobs:
@@ -24,8 +38,9 @@ jobs:
           set -Eeuo pipefail
           git rev-parse HEAD
           git status --porcelain
-          git hash-object scripts/hardware_verify.py tests/test-hardware-verify.py
-          bash -n scripts/verify-kernel.sh scripts/verify-p2p.sh
+          git hash-object scripts/hardware_verify.py tests/test-hardware-verify.py examples/hardware-*.json
+          bash -n scripts/verify-kernel.sh
+          bash -n scripts/verify-p2p.sh
           python3 -m py_compile scripts/hardware_verify.py tests/test-hardware-verify.py
           python3 tests/test-hardware-verify.py
           python3 tests/test-legacy-policy.py
