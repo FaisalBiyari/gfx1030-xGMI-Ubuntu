@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "release": "7.0.0-4345-generic",
+  "gpus": {
+    "0000:01:00.0": "1002:73ab:106b:0222",
+    "0000:02:00.0": "1002:73ab:106b:0222"
+  },
+  "directed_pairs": [
+    {"src": "0000:01:00.0", "dst": "0000:02:00.0", "expect": "test", "reason": ""},
+    {"src": "0000:02:00.0", "dst": "0000:01:00.0", "expect": "test", "reason": ""}
+  ],
+  "sizes_bytes": [4096, 1048576, 67108864],
+  "iterations": 3,
+  "sustained_iterations": 16,
+  "bidirectional": true,
+  "case_timeout_seconds": 180
+}
