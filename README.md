@@ -151,12 +151,26 @@ sudo ./scripts/verify-p2p.sh --expect /path/to/local-expectations.json
 
 The kernel verifier returns 0 for metadata PASS, 1 for FAIL and 2 for
 INCOMPLETE, including discovery without expectations. The P2P wrapper
-returns 1 on metadata failure or 2 with P2P=NOT_TESTED; no numerical
-peer-transfer validation is supplied at this stage. Standalone GPUs
+returns 1 on metadata failure or 2 with P2P=NOT_TESTED; it does not
+execute numerical peer-transfer tests. Standalone GPUs
 need no XGMI hive and BAR/VRAM minima are per device. A metadata PASS
 is not physical qualification or authorization for permanent promotion.
 
+## Numerical peer-transfer validation
+
+After the independent hardware and isolation reviews, use the separate
+HIP worker and explicit directed-pair plan in
+[numerical P2P qualification](docs/NUMERICAL-P2P-QUALIFICATION.md).
+Build with a reviewed ROCm toolchain, inspect the plan, stop workloads
+and confirm exclusive GPU access before executing as an unprivileged user.
+The runner checks deterministic payloads and guards for SM reads/writes,
+runtime peer copies, peer-SDMA controls, bidirectional transfers and
+explicit host-staged references. A numerical PASS does not prove physical
+DMA routing or actual SDMA engine execution. Real hardware qualification
+remains pending for the corrected development kernel.
+
 ## Documentation
+- `docs/NUMERICAL-P2P-QUALIFICATION.md` — HIP build, directed-pair plans, numerical results and engine/routing evidence
 - `docs/HARDWARE-QUALIFICATION.md` — expectation schema, examples, verifier exit codes and physical qualification boundaries
 
 - `docs/TECHNICAL.md` — what the patches change and why
