@@ -25,10 +25,11 @@ addresses, or paths appear here.
   Plain environment variables do NOT survive Ubuntu's clean-environment
   recursive make; the makefile edit does. Without this, `/proc/version`
   embeds `root@<build-hostname>` — verified both ways.
-- Post-processing: repack `linux-modules` stripping the two archive-only
-  dependencies (`linux-main-modules-zfs-<abi>`,
-  `linux-main-modules-v4l2loopback-<abi>`); they cannot exist for a custom
-  ABI and block `dpkg -i`.
+- Historical release modules packages were repacked. Correction 8 instead
+  requests `do_linux_main_modules_depends=false` during Ubuntu control
+  generation and build. Refuse unresolved companion dependencies during
+  bundle sealing; never rewrite finished packages. Full pinned-build
+  applicability remains unqualified.
 
 ### Patch provenance
 - `patches/suite/iflb-xgmi-hive.patch` — generated as the exact diff of the
@@ -92,13 +93,29 @@ addresses, or paths appear here.
 
 ## Known issues and open questions
 
+- Correction 8 (unreleased): the installer requires an independently
+  trusted SHA-256 of exactly one checksum manifest for five exact
+  development packages, a single ABI/version, matching control metadata
+  and required payloads. Validate the IOMMU configuration in the modules
+  package, not the unsigned image. Install only from private staging.
+  Refuse existing target ABI, unresolved companions, detected ZFS or
+  loaded omitted companion modules, unqualified Secure Boot state,
+  incomplete dpkg state, pending boot trial and unexpected APT actions.
+  Verify installed metadata, target boot files, AMDGPU and package holds.
+  APT simulation is not atomic; package hooks may change boot state.
+  Explicit trial/default modes are disabled pending Correction 9.
+  Tests: `python3 tests/test-package-integrity.py`. See
+  `docs/PACKAGE-QUALIFICATION.md`. Exact pinned build and actual package
+  installation, hook behavior and recovery remain unqualified. A manifest
+  digest is not a publisher signature or proof of build provenance.
+
 - Correction 7 (unreleased): preserve translated default DMA; never add or
   rewrite IOMMU/ACS boot arguments, unsafe VFIO settings or per-device
   domain types automatically. `iommu=nopt` selects translated defaults,
   not a prohibition on protected VFIO. Historical global pt/off caused
   Mac Pro T2 storage failures. The read-only `scripts/iommu_policy.py`
   audits known boot and module sources, current options and Apple NVMe
-  evidence; the builder and installer also inspect the image config for
+  evidence; the builder and installer also inspect the modules-package config for
   translated defaults, built-in IOMMU/interrupt-remapping support and
   absence of built-in boot arguments. Compiled translated lazy DMA is
   accepted, not an explicit lazy override. Containers and uncertain
