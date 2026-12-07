@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
 spec = importlib.util.spec_from_file_location('acs_policy', ROOT / 'scripts/gpu-p2p-detect.py')
 acs = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = acs
