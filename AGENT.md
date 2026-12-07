@@ -73,10 +73,9 @@ addresses, or paths appear here.
   that compiles with `error: unterminated string literal`. Verify generated
   patch bodies with `cat -A` (or diff against the published original) and
   let the compile itself be the last line of defense, never the first.
-- The maintainer's all-in-one v07 `--build-only` mode references
-  `ALL_GPUS_BEFORE`, which is only populated on the install path; headless
-  build-only runs abort under `set -e`. This repo's `build-kernel.sh` is an
-  independent reimplementation and does not use that pipeline.
+- Historical v07 `--build-only` was defective (uninitialized
+  `ALL_GPUS_BEFORE`). The retired filename now only prints a notice and
+  exits 2. Use the maintained `build-kernel.sh` instead.
 
 ## Validation method (how PASS is defined)
 
@@ -92,6 +91,19 @@ addresses, or paths appear here.
    excellent on corrupted models.
 
 ## Known issues and open questions
+
+- Correction 10 (unreleased): the historical v07 filename is an inert
+  retirement notice; its original implementation remains in Git history.
+  Only the maintained builder, installer and explicit boot manager are
+  supported. The read-only `scripts/legacy_policy.py` checks known systemd
+  artifacts, helper references, pending state and live manager evidence.
+  Installation, managed boot transitions (including rollback), and
+  native ACS report/plan/verify refuse known conflicts or unavailable
+  evidence. No automatic service removal, reboot or promotion is provided.
+  Follow `docs/LEGACY-MIGRATION.md` for controlled retirement and manual
+  recovery. Tests: `python3 tests/test-legacy-policy.py` (13 tests); all
+  five relevant suites passed (77 tests). Real Ubuntu systemd migration
+  remains unqualified; literal scans do not attest arbitrary automation.
 
 - Correction 9 (unreleased): `scripts/grub_policy.py` verifies saved-default
   semantics, stable advanced IDs, boot paths, filesystem UUID and exact
@@ -167,8 +179,8 @@ addresses, or paths appear here.
   and checks active register geometry and membership. Use a fresh pinned
   source tree; builder rejects the previous IFLB patch or partial application.
   Mock tests are in `tests/test-iflb.py`; full build and hardware gates in
-  `docs/XGMI-QUALIFICATION.md` are pending. Historical v07 embeds the old
-  implementation and is disabled for execution on main.
+  `docs/XGMI-QUALIFICATION.md` are pending. The historical v07 implementation remains in Git history only;
+  the filename on main is an inert retirement notice.
 
 - Correction 5 (unreleased): the experimental V620 minimum PPT extension
   defaults off; `amdgpu.v620_min_powercap_120w=1` is read-only after driver
@@ -217,7 +229,7 @@ addresses, or paths appear here.
 - Defective commit first shipped: `3958bf16e2fe` ("PCI: Stop over-estimating
   bridge window size").
 - Mac Pro 2019 Ubuntu AI/ML platform guide (Reddit, maintainer-authored):
-  referenced from `patches/suite/MacPro2019LocalAI-AllInOne-v07.sh` header.
+  referenced in the historical v07 source header in Git history.
 - V620 powercap floor patch provenance: content per
   `github.com/BlivionIaG/v620_toolbox` (`powertuning/patches/`), which its own
   NOTICE declares GPL-2.0 as a kernel-derived work. The upstream published
