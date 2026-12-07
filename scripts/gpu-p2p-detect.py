@@ -85,11 +85,11 @@ def inventory(root):
             override = ""
         vf = (p / "physfn").is_symlink()
         vfs_file = p / "sriov_numvfs"
-        vfs = max(int(read(vfs_file)) if vfs_file.exists() else 0,
-                  len(list(p.glob('virtfn*'))))
+        vfs = int(read(vfs_file)) if vfs_file.exists() else 0
+        require(vfs >= 0, f"invalid VF count: {p.name}")
+        vfs = max(vfs, len(list(p.glob("virtfn*"))))
         external = any(read(p / name) != '0' for name in ('external_facing', 'untrusted')
                        if (p / name).exists())
-        require(vfs >= 0, f"invalid VF count: {p.name}")
         group = ()
         if (p / "iommu_group").is_symlink():
             group_dir = (p / "iommu_group").resolve(strict=True) / "devices"
@@ -117,7 +117,7 @@ def native_check():
     for option in ("--vm", "--container"):
         result = subprocess.run(["/usr/bin/systemd-detect-virt", option],
                                 capture_output=True, text=True, timeout=5)
-        require(result.returncode == 1 and result.stdout.strip() == "none",
+        require(result.returncode == 1 and result.stdout.strip() == "none" and not result.stderr.strip(),
                 f"virtualization detected or uncertain: {option}")
     require(not Path("/sys/hypervisor/type").exists(), "hypervisor interface present")
     flags = re.findall(r"^flags\s*:\s*(.+)$", read(Path("/proc/cpuinfo")), re.M)
@@ -202,6 +202,8 @@ def evaluate(root, devices, config):
     gpus = [d for d in children if d.gpu]
     require(len(gpus) >= 2, f"fewer than two GPUs under {root}")
     allowed_group = {d.bdf for d in children} | set(devices[root].ancestry[:-1])
+    for a in devices[root].ancestry[:-1]:
+        require(set(devices[a].group) <= allowed_group, f"ancestor IOMMU group escapes scope: {a}")
     bridges, targets = [], []
     for d in children:
         require(not d.override and not d.external, f"driver override or external/untrusted device: {d.bdf}")
@@ -219,10 +221,11 @@ def evaluate(root, devices, config):
                     f"unsupported endpoint or ownership: {d.bdf}")
         active = config_state(d, config)
         if d.bridge:
-            bridges.append(d.selector)
-            # Do not relax a root port; limit the additional exception to switch ports.
-            if active and not re.search(r"Express \(v\d+\) Root Port", config(d.bdf)):
-                targets.append(d.selector)
+            # Only switch ports may be selected, even when verifying a saved plan.
+            if not re.search(r"Express \(v\d+\) Root Port", config(d.bdf)):
+                bridges.append(d.selector)
+                if active:
+                    targets.append(d.selector)
         else:
             require(not active, f"endpoint ACS redirection unsupported: {d.bdf}")
     return sorted(bridges), sorted(targets)
@@ -235,6 +238,13 @@ def fingerprint(devices):
         row.pop("group")  # ACS can legitimately merge groups; verify closure anew.
         rows.append(row)
     return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+
+
+def snapshot_digest(devices, config, cmdline):
+    data = {"inventory": [asdict(d) for d in sorted(devices.values(), key=lambda d: d.bdf)],
+            "config": {d.bdf: config(d.bdf) for d in devices.values() if d.bridge or d.gpu
+                       or d.cls >> 8 == 0x0403}, "cmdline": cmdline}
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
 def collect(roots, devices, config):
@@ -303,6 +313,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument("--report", action="store_true")
+    modes.add_argument("--check-clean", action="store_true")
     modes.add_argument("--plan", action="store_true")
     modes.add_argument("--verify-plan", type=Path)
     ap.add_argument("--root", action="append", default=[])
@@ -311,22 +322,35 @@ def main():
     ap.add_argument("--accept-acs-risk", action="store_true")
     args = ap.parse_args()
     require(args.plan or not (args.root or args.gpu or args.snapshot or args.accept_acs_risk), "plan options require --plan")
-    native_check()
+    require(os.geteuid() == 0, "root required for complete read-only boot evidence")
     require(not os.path.lexists(LEGACY), "legacy managed ACS drop-in exists; retire it before trials")
     check_boot_sources()
     cmdline = read(Path("/proc/cmdline"))
+    if args.check_clean:
+        require(not re.search(r"disable_acs_redir|config_acs|pcie_acs_override", cmdline),
+                "active ACS override; return to clean baseline")
+        print("ACS_BOOT_SOURCES=NO_KNOWN_OVERRIDE (not attestation)")
+        return
+    native_check()
     devices = inventory(Path("/sys/bus/pci/devices"))
     check_host_ownership(devices)
     if args.verify_plan:
-        verify_plan(json.loads(read(args.verify_plan)), devices, read_config, cmdline)
+        plan = json.loads(read(args.verify_plan))
+        verify_plan(plan, devices, read_config, cmdline)
+        read_config.cache_clear()
+        verify_plan(plan, inventory(Path("/sys/bus/pci/devices")), read_config, read(Path("/proc/cmdline")))
         print("ACS_PLAN=VERIFIED (not proof of isolation or P2P correctness)")
     elif args.plan:
         require(args.accept_acs_risk, "explicit --accept-acs-risk required")
         check_cmdline(cmdline)
-        require(args.snapshot == fingerprint(devices), "review a fresh report and supply its fingerprint")
+        before = snapshot_digest(devices, read_config, cmdline)
+        require(args.snapshot == before, "review a fresh report and supply its snapshot digest")
         plan = make_plan(args.root, args.gpu, devices, read_config)
-        require(fingerprint(inventory(Path("/sys/bus/pci/devices"))) == plan["fingerprint"],
-                "PCI inventory changed during planning")
+        read_config.cache_clear()
+        check_boot_sources()
+        require(snapshot_digest(inventory(Path("/sys/bus/pci/devices")), read_config,
+                                read(Path("/proc/cmdline"))) == before,
+                "PCI/ACS snapshot changed during planning")
         require(len(cmdline.encode()) + 1 + len(plan["trial_option"]) < 2048, "boot command line too long")
         print(json.dumps(plan, indent=2, sort_keys=True))
     else:
@@ -335,7 +359,7 @@ def main():
             print(f"PCI {d.bdf} {d.vendor:04x}:{d.device:04x}:{d.subvendor:04x}:{d.subdevice:04x} "
                   f"rev={d.revision:02x} driver={d.driver or 'none'} group={','.join(d.group)} "
                   f"path={d.selector} override={d.override!r} vf={d.vf} vfs={d.vfs} external={d.external}")
-        print(f"SNAPSHOT_SHA256={fingerprint(devices)}")
+        print(f"SNAPSHOT_SHA256={snapshot_digest(devices, read_config, cmdline)}")
         all_targets = set()
         for d in devices.values():
             if d.bridge and sum(g.gpu and d.bdf in g.ancestry for g in devices.values()) >= 2:
