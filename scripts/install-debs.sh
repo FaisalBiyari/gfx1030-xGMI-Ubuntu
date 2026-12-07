@@ -3,6 +3,8 @@
 # and promotion are deliberately disabled pending Correction 9.
 set -Eeuo pipefail
 export LC_ALL=C
+unset PYTHONPATH PYTHONHOME PYTHONSTARTUP APT_CONFIG DPKG_ROOT DPKG_ADMINDIR
+export PYTHONNOUSERSITE=1
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
 
@@ -50,7 +52,8 @@ done
 # Cooperative lock for this installer, not a replacement for dpkg locks.
 exec 9>/run/lock/gfx1030-kernel-install.lock
 flock -n 9 || die 'another project install is running'
-if grub-editenv /boot/grub/grubenv list | grep -q '^next_entry=.'; then
+GRUB_ENV=$(grub-editenv /boot/grub/grubenv list) || die 'cannot read GRUB environment'
+if grep -q '^next_entry=.' <<< "$GRUB_ENV"; then
   die 'one-time boot already pending; resolve before installation'
 fi
 
@@ -89,6 +92,10 @@ modinfo -k "$KREL" amdgpu >/dev/null || die 'AMDGPU module missing; do not reboo
 python3 "$SCRIPT_DIR/iommu_policy.py" --check-config "/boot/config-$KREL" ||
   die 'installed target configuration invalid; do not reboot'
 apt-mark hold "${HOLD_PKGS[@]}" || die 'package hold failed; do not reboot'
+HELD=$(apt-mark showhold) || die 'cannot verify package holds; do not reboot'
+for pkg in "${HOLD_PKGS[@]}"; do
+  grep -Fxq -- "$pkg" <<< "$HELD" || die "package hold missing: $pkg; do not reboot"
+done
 python3 "$SCRIPT_DIR/package_integrity.py" installed --abi "$ABI"
 echo '[OK] Packages installed and held; no explicit boot scheduling or promotion performed.'
 echo '[NOTICE] Kernel hooks may regenerate GRUB; inspect actual boot entries/default before reboot.'
