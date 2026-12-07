@@ -11,10 +11,10 @@
 #   1. IFLB        — Sienna Cichlid (Navi 21) XGMI hive on the Mac Pro 2019:
 #                    gmc_v10_0 XGMI enablement, gfxhub framebuffer aperture,
 #                    hive node discovery + function-table hook.
-#   2. PCI chain   — 10 upstream bridge-window/resource-allocation fixes
+#   2. PCI chain   — 11 upstream bridge-window/resource-allocation fixes
 #                    (pinned torvalds/linux commit SHAs, vendored in patches/).
-#   3. ALIGN fix   — pbus_size_mem(): size += max(r_size, align) is changed to
-#                    size += ALIGN(r_size, align)  (N. Britton's regression fix
+#   3. ALIGN fix   — pbus_size_mem(): pad mandatory composite windows with
+#                    ALIGN(max(r_size, align), align) (N. Britton's analysis
 #                    for commit 3958bf16e2fe, first shipped in Linux 7.0).
 #                    Without it, the second die of every dual-die GPU behind
 #                    the MPX switches deterministically loses its 32 GiB BAR.
@@ -43,11 +43,7 @@ PIN_RUST_LLVM='21.1.8'
 PIN_CLANG_PACKAGE='clang-21'
 PIN_LLVM_DEV_PACKAGE='llvm-21-dev'
 PIN_RUST_PACKAGE='rustc-1.93'
-# 10 pinned upstream PCI fixes (torvalds/linux), original production order:
-PCI_COMMITS=(
-  92427ab4 edfaa81d f699bcc8 66475b5d 0734cb24
-  4dd6e1aa 3fa40d30 38ec53e1 8bbe8cec 9036bd0e
-)
+# Ordered full commit IDs and local correction are in patches/pci-series.txt.
 # ----------------------------------------------------------------------------
 
 KREL="${EXPECTED_SERIES}-${CUSTOM_ABI_NUM}-generic"
@@ -85,6 +81,7 @@ FREE_KIB=$(df -Pk "$WORK" | awk 'NR==2{print $4}')
 [[ -n "${FREE_KIB:-}" && $FREE_KIB -ge $((45*1024*1024)) ]] || die 'need >= 45 GiB free at workspace'
 [[ -s "$PATCH_DIR_REPO/SHA256SUMS" ]] || die "patches/ tree with SHA256SUMS not found next to this script"
 
+PATCH_DIR_REPO=$(realpath "$PATCH_DIR_REPO")
 # verify vendored patches against checksums
 (cd "$PATCH_DIR_REPO" && sha256sum -c SHA256SUMS) || die 'vendored patch checksum mismatch — do not build'
 ok 'vendored patches verified'
@@ -173,36 +170,10 @@ git apply --reverse --check "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" ||
 ok 'IFLB patch in place'
 
 # ---------------------------------------------------- PCI upstream chain ----
-banner 'PCI upstream fix chain (10 pinned commits)'
-for sha in "${PCI_COMMITS[@]}"; do
-  p="$PATCH_DIR_REPO/upstream/$sha.patch"
-  [[ -s "$p" ]] || die "vendored upstream patch missing: $sha"
-  if git apply --reverse --check "$p" 2>/dev/null; then
-    info "$sha already present"
-  elif git apply --check "$p" 2>/dev/null; then
-    git apply "$p" || die "applying $sha failed"
-    ok "applied $sha"
-  else
-    die "$sha neither applies nor is present — source drift; manual rebase required"
-  fi
-done
-
-# --------------------------------------------------------- ALIGN fix --------
-banner 'pbus_size_mem() ALIGN fix (nbritton regression correction)'
-python3 - <<'ALIGN_PY'
-from pathlib import Path
-p = Path('drivers/pci/setup-bus.c'); s = p.read_text()
-old = 'size += max(r_size, align);'
-new = 'size += ALIGN(r_size, align);'
-if s.count(new) == 1 and old not in s:
-    print('ALIGN=ALREADY_PRESENT')
-elif s.count(old) == 1 and new not in s:
-    p.write_text(s.replace(old, new, 1)); print('ALIGN=APPLIED')
-else:
-    raise SystemExit('SOURCE DRIFT: cannot identify child-window sizing expression')
-ALIGN_PY
-grep -q 'size += ALIGN(r_size, align);' drivers/pci/setup-bus.c || die 'ALIGN fix missing'
-ok 'child-window ALIGN fix in place'
+banner 'PCI resource fix series (11 pinned upstream commits + local ALIGN patch)'
+python3 "$HERE/apply-pci-series.py" --source "$SRC" --patch-dir "$PATCH_DIR_REPO" \
+  --report "$OUT/PCI-SERIES.json" || die 'PCI series failed; discard source workspace and inspect the log'
+ok 'PCI series staged, applied and byte-verified'
 
 # ------------------------------------------------ V620 powercap floor -------
 banner 'V620 min-power floor (patched only for 1002:73a1:1002:0e34)'
@@ -375,7 +346,7 @@ ok 'deps stripped for custom ABI'
   echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"
   echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
   echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
-  echo "pci_chain=${PCI_COMMITS[*]}"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"; echo "p2pdma_vm_guest=yes"; echo "p2pdma_bare_force=yes"
+  echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"; echo "p2pdma_vm_guest=yes"; echo "p2pdma_bare_force=yes"
 } > "$OUT/MANIFEST.txt"
 ok "$found debs + SHA256SUMS + MANIFEST.txt in $OUT"
 echo; echo "DONE. Install on the same-class machine:"

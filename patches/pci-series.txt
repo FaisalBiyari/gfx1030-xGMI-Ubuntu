@@ -1,0 +1,12 @@
+92427ab4378faa168d6953d0f8574b8fc1edcc14  upstream/92427ab4.patch
+edfaa81d5da5fbfe3c73fece3ca0417a04cc4ba2  upstream/edfaa81d.patch
+f699bcc8bcdf99565928a7b1fc7ee656f6c81815  upstream/f699bcc8.patch
+66475b5dc4e4f88f1ed6f403067e08bd90286af5  upstream/66475b5d.patch
+0734cb2412f5fdc06fac6c1e6f3046085a4fdf23  upstream/0734cb24.patch
+4dd6e1aa35dcf616805eaf330bd731fd8f0da6d1  upstream/4dd6e1aa.patch
+3fa40d305ba185882479ee90ff71b9034622bf85  upstream/3fa40d30.patch
+38ec53e16fe51c427bd1c7ed50be2bcc3db4f01a  upstream/38ec53e1.patch
+8bbe8cec891f88dd3de8cae44812a884e10f1446  upstream/8bbe8cec.patch
+9036bd0efcb6162a77f3bf9bacbafba7686c7275  upstream/9036bd0e.patch
+8cb081667377709f4924ab6b3a88a0d7a761fe91  upstream/8cb08166.patch
+LOCAL  suite/pci-child-window-align.patch

@@ -1,0 +1,63 @@
+Subject: [PATCH] PCI: conservatively pad child memory windows and validate alignment
+
+Local Ubuntu gfx1030 backport; not an upstream commit.
+
+Preserve the large-BAR workaround based on N. Britton's analysis of
+3958bf16e2fe (PCI: Stop over-estimating bridge window size):
+https://lore.kernel.org/linux-pci/20260903063124.9316-1-nbritton@exabit.io/
+
+Round each mandatory contribution up to its own alignment to reserve
+inter-window holes. Keep the upstream max() floor for a zero-sized
+request. This intentionally overestimates some layouts; it is not the
+upstream general placement rewrite. Apply after 8cb081667377 so its
+head-fill bookkeeping excludes composite resources.
+
+Reject invalid alignment before bit scanning, based on the upstream
+zero-alignment and 64-bit alignment proposals:
+https://lore.kernel.org/lkml/20261106134341.39493-1-ilpo.jarvinen@linux.intel.com/
+
+---
+diff --git a/drivers/pci/setup-bus.c b/drivers/pci/setup-bus.c
+--- a/drivers/pci/setup-bus.c
++++ b/drivers/pci/setup-bus.c
+@@ -1310,15 +1310,18 @@ static void pbus_size_mem(struct pci_bus *bus, struct resource *b_res,
+ 			if (b_res != pbus_select_window(bus, r))
+ 				continue;
+ 
+-			align = pci_resource_alignment(dev, r);
+-			/*
+-			 * aligns[0] is for 1MB (since bridge memory
+-			 * windows are always at least 1MB aligned), so
+-			 * keep "order" from being negative for smaller
+-			 * resources.
+-			 */
+-			order = max_t(int, __ffs(align) - __ffs(SZ_1M), 0);
+-			if (order >= ARRAY_SIZE(aligns)) {
++			align = pci_resource_alignment(dev, r);
++			if (!align || (align & (align - 1)))
++				goto bad_alignment;
++			/*
++			 * aligns[0] is for 1MB (since bridge memory
++			 * windows are always at least 1MB aligned), so
++			 * keep "order" from being negative for smaller
++			 * resources.
++			 */
++			order = max_t(int, __ffs64(align) - __ffs(SZ_1M), 0);
++			if (order >= ARRAY_SIZE(aligns)) {
++bad_alignment:
+ 				pci_warn(dev, "%s %pR: disabling; bad alignment %#llx\n",
+ 					 r_name, r, (unsigned long long) align);
+ 				r->flags = 0;
+@@ -1331,7 +1334,11 @@ static void pbus_size_mem(struct pci_bus *bus, struct resource *b_res,
+ 				continue;
+ 
+ 			r_size = resource_size(r);
+-			size += max(r_size, align);
++			/*
++			 * Reserve padding for composite child windows. Keep the
++			 * original minimum alignment for zero-sized requests.
++			 */
++			size += ALIGN(max(r_size, align), align);
+ 
+ 			/*
+ 			 * If resource's size is larger than its alignment,
