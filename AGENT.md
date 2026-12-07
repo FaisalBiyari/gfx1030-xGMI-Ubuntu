@@ -119,7 +119,7 @@ addresses, or paths appear here.
   source tree; builder rejects the previous IFLB patch or partial application.
   Mock tests are in `tests/test-iflb.py`; full build and hardware gates in
   `docs/XGMI-QUALIFICATION.md` are pending. Historical v07 embeds the old
-  implementation and is not a supported new-build path.
+  implementation and is disabled for execution on main.
 
 - Correction 5 (unreleased): the experimental V620 minimum PPT extension
   defaults off; `amdgpu.v620_min_powercap_120w=1` is read-only after driver
@@ -141,10 +141,17 @@ addresses, or paths appear here.
 - Custom ABIs are deliberately `apt-mark hold`-ed: security updates to the
   Ubuntu base are NOT auto-applied; re-cut a release on each base bump that
   matters.
-- GPU P2P ACS selection is default-on in the installer (project policy: no
-  opt-in functions). It is detection-scoped: GPU-only subtrees, same vendor,
-  no VFs/VFIO; empty result on per-slot topologies and VMs. Opt-out exists as
-  `--no-p2p`; state is kept in `/var/lib/gfx1030-xgmi/` and the GRUB drop-in.
+- Correction 6 (unreleased): ACS is never configured by the installer.
+  The old global GRUB drop-in is refused; known persistent sources and
+  the running command line are audited. The helper is read-only and
+  requires a reviewed snapshot, explicit native GPU approvals, AMDGPU
+  ownership, closed translated DMA/DMA-FQ endpoint groups and GPU-only
+  switch paths. Root ports and external/hotplug paths are excluded.
+  A trial uses semicolon-separated function-path selectors and compares
+  scoped ACS controls after boot. This is not physical isolation proof
+  or runtime enforcement. See `docs/ACS-QUALIFICATION.md`.
+  Regression suite: `python3 tests/test-acs-policy.py` (16 synthetic tests).
+  Physical qualification and boot/lifecycle tests are pending.
 - vfio close-reset on QEMU exit performs a bus reset regardless of a blanked
   `reset_method`; VFIO device reset blocking and hive-safe VM lifecycle
   management are hypervisor-side concerns outside this repo.
