@@ -281,60 +281,13 @@ def verify_installed(abi):
     require(not run(['dpkg', '--audit']).strip(), 'dpkg reports incomplete package state')
 
 
-def strip_dependencies(control, abi):
-    krel, version, _ = bundle_spec(abi)
-    f = control_fields(control)
-    require(f.get('package') == 'linux-modules-' + krel and f.get('version') == version,
-            'dependency rewrite is limited to the exact custom modules package')
-    if 'linux-main-modules-' not in f.get('depends', ''):
-        require('linux-main-modules-' not in f.get('pre-depends', ''), 'archive-only Pre-Depends unsupported')
-        return control, []
-    require('linux-main-modules-' not in f.get('pre-depends', ''), 'archive-only Pre-Depends unsupported')
-    allowed = {f'linux-main-modules-{name}-{krel}' for name in ('zfs', 'v4l2loopback')}
-    atoms = [a.strip() for a in f['depends'].replace('\n', ' ').split(',')]
-    kept, removed = [], []
-    for a in atoms:
-        if 'linux-main-modules-' not in a:
-            kept.append(a)
-            continue
-        match = re.fullmatch(r'([a-z0-9+.-]+)(?:\s*\(=\s*([^\s()]+)\s*\))?', a)
-        require(match and match[1] in allowed and match[2] in (None, version) and match[1] not in removed,
-                'unexpected companion dependency; do not strip: ' + a)
-        removed.append(match[1])
-    require(all(kept), 'empty dependency atom')
-    rewritten, n = re.subn(r'^Depends:[^\n]*(?:\n[ \t][^\n]*)*\n?',
-                           lambda _: 'Depends: ' + ', '.join(kept) + '\n' if kept else '', control, flags=re.M)
-    require(n == 1, 'ambiguous Depends field')
-    return rewritten, removed
-
-
-def repack_modules(path, abi):
-    krel, version, expected = bundle_spec(abi)
-    pkg = 'linux-modules-' + krel
-    require(expected.get(path.name) == (pkg, 'amd64'), 'unexpected modules filename')
-    metadata(path, pkg, 'amd64', version)
-    with tempfile.TemporaryDirectory(prefix='modules-repack-', dir=path.parent) as tmp:
-        root = Path(tmp) / 'root'
-        subprocess.run(['dpkg-deb', '-R', str(path), str(root)], check=True)
-        ctl = root / 'DEBIAN/control'
-        updated, removed = strip_dependencies(ctl.read_text(), abi)
-        if removed:
-            ctl.write_text(updated)
-            output = Path(tmp) / path.name
-            subprocess.run(['dpkg-deb', '-b', str(root), str(output)], check=True)
-            metadata(output, pkg, 'amd64', version)
-            os.replace(output, path)
-        print('ARCHIVE_ONLY_DEPENDENCIES_REMOVED=' + ','.join(removed))
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action', choices=('names', 'verify', 'stage', 'seal', 'preflight', 'installed', 'repack-modules'))
+    p.add_argument('action', choices=('names', 'verify', 'stage', 'seal', 'preflight', 'installed'))
     p.add_argument('--abi', default=DEFAULT_ABI)
     p.add_argument('--directory', type=Path)
     p.add_argument('--stage', type=Path)
     p.add_argument('--manifest-sha256')
-    p.add_argument('--package', type=Path)
     args = p.parse_args()
     try:
         _, _, expected = bundle_spec(args.abi)
@@ -357,9 +310,6 @@ def main():
             preflight(args.directory, args.abi)
         elif args.action == 'installed':
             verify_installed(args.abi)
-        else:
-            require(args.package is not None, 'modules package required')
-            repack_modules(args.package, args.abi)
     except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as exc:
         p.exit(1, f'PACKAGE_INTEGRITY=FAIL: {exc}\n')
 
