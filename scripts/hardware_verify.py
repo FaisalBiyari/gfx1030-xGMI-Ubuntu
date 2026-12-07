@@ -167,9 +167,10 @@ def kfd_inventory(root, devices):
                 'KFD node does not map to an AMD display GPU: ' + bdf)
         d = devices[bdf]
         require(vendor == 0x1002 and device == int(d.pci_id.split(':')[1], 16)
-                and gpu_id not in ids and bdf not in nodes and hive == d.hive,
+                and gpu_id not in ids and bdf not in nodes and (not d.hive or hive == d.hive),
                 'duplicate or inconsistent KFD GPU/hive identity: ' + bdf)
-        nodes[bdf] = {'node': int(p.name), 'gpu_id': gpu_id, 'render_minor': minor}
+        nodes[bdf] = {'node': int(p.name), 'gpu_id': gpu_id, 'render_minor': minor,
+                      'reported_kfd_hive_id': hive}
         ids.add(gpu_id)
     return nodes
 
@@ -267,6 +268,8 @@ def verify_config(root, release):
     from iommu_policy import check_config
     boot = read(root / 'boot' / ('config-' + release))
     check_config(boot)
+    entries = re.findall(r'^CONFIG_(\w+)=', boot, re.M)
+    require(len(set(entries)) == len(entries), 'duplicate config symbol')
     live = root / 'proc/config.gz'
     if optional(live):
         with gzip.open(live, 'rt') as stream:
@@ -387,6 +390,8 @@ def main():
         kfd_ok = report.check('KFD identity mapping', kfd)
         if expected and kfd_ok:
             report.check('exact GPU/BAR/hive expectations', lambda: check_inventory(devices, nodes, expected))
+        if args.p2p and len(devices) < 2:
+            report.emit('INCOMPLETE', 'peer pairs', 'at least two GPUs required for peer testing')
         for a, b in itertools.combinations(devices.values(), 2):
             print(f'PAIR={a.bdf},{b.bdf} topology={pair_evidence(a,b)} transfer=NOT_TESTED')
         try:
@@ -404,6 +409,9 @@ def main():
         # Detect common enumeration/ownership changes during sampling.
         report.check('inventory stability', lambda: require(inventory(root) == devices,
                                                             'PCI/GPU evidence changed during verification'))
+        if kfd_ok:
+            report.check('KFD stability', lambda: require(kfd_inventory(root, devices) == nodes,
+                                                        'KFD evidence changed during verification'))
     print('NUMERICAL_P2P=NOT_TESTED')
     return report.finish(args.p2p)
 
