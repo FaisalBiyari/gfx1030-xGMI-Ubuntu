@@ -126,15 +126,44 @@ checks reject the path; upstream-approved paths and XGMI remain independent.
   reusable BDFs. Bound pairs are recalculated on mapping lookup; the local
   exceptional mapping result is not cached by BDF. Existing DMA mappings
   are not revoked, and upstream cache/lifecycle handling is unchanged.
-- The legacy bare-metal force option is restricted to detected native x86
-  systems pending Correction 4. Detection is not attestation; hidden
-  hypervisor identity is unsupported.
+- The native-host exception is separately restricted by Correction 4
+  (below). Detection is not attestation; hidden hypervisor identity is
+  unsupported.
 
 Apply both P2PDMA patches in order to fresh pinned source, using the staged
 builder. Full compilation, early/late driver-probe ordering, numerical
 transfers and lifecycle tests remain mandatory. See
 [VM-P2PDMA-QUALIFICATION.md](VM-P2PDMA-QUALIFICATION.md) for the exact
 boot-option syntax, host evidence and positive/negative test gates.
+
+### 4.2. Native P2PDMA policy (Correction 4)
+
+The old global bypass ignored the value of its boot parameter, including
+zero, and returned an erroneous nonzero success result from the early
+parser. The replacement accepts exactly one 0 or 1 and requires explicit
+identity-bound GPU declarations and pair edges for any local exception.
+
+The native policy reuses the fixed-width PCI identity parser and candidate
+checks from the preceding VM patch. It binds up to 16 PCI device objects
+at late init and requires every declared index to have an explicit edge.
+Only detected native x86 and same-physical-host-bridge pairs qualify. An
+edge grants no permission to other or transitive pairs. The compact indexed
+syntax permits eight GPUs and all 28 independently qualified edges within
+the x86 command-line budget when sufficient bytes remain.
+
+The policy tracks AMDGPU ownership with a PCI bus notifier. Unbound
+endpoints are pending until successful AMDGPU bind; non-AMDGPU ownership,
+unbind or removal permanently revokes the affected local grants for this
+boot. Driver-name inspection takes place under the device lock or bound
+notifier. The device references and edge table are fixed after init.
+Bound edges bypass the BDF mapping cache on lookup; a local exceptional
+result is not cached. The normal upstream decisions are not overridden.
+
+These checks do not attest physical routing, DMA isolation, IOMMU groups
+or in-flight mapping safety. Host qualification and cold/warm boot,
+ownership lifecycle, driver ordering, numerical correctness and bandwidth
+tests remain mandatory. The patch does not change ACS or IOMMU policy.
+See [BARE-P2PDMA-QUALIFICATION.md](BARE-P2PDMA-QUALIFICATION.md).
 
 ## 5. GPU peer-to-peer over PCIe switches (ACS selection)
 
