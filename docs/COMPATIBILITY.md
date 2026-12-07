@@ -35,9 +35,15 @@ filesystems and loaded ZFS/v4l2loopback modules are excluded; independently
 review all storage and boot dependencies. The target modules package
 must pass the translated IOMMU configuration checks.
 
-See [package qualification](PACKAGE-QUALIFICATION.md). Installation
-does not establish boot readiness, and the explicit trial/default modes
-are disabled pending Correction 9.
+See [package qualification](PACKAGE-QUALIFICATION.md) and
+[GRUB qualification](GRUB-QUALIFICATION.md). The managed boot workflow
+requires a known-good one-time boot probe, a plain ext4 GRUB environment
+on a disk/partition, stable advanced entry IDs and saved-default
+semantics. RAID/LVM/encrypted boot paths, unreviewed GRUB variants and
+automatic initramfs retry paths are excluded. Installation does not
+establish boot readiness; scheduling, confirmation, promotion and
+rollback are explicit separate operations. No actual bootloader or
+platform qualification has yet been established for this implementation.
 
 ## IOMMU and safe boot defaults
 
