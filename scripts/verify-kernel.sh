@@ -58,19 +58,17 @@ KDB=$(sudo dmesg | grep -ci 'PSP load kdb failed' || true)
 echo "PSP_KDB_FAILURES=$KDB"
 (( KDB == 0 )) || { echo '[FAIL] PSP kdb failure — GPUs may drop under FLR/reset'; issues=$((issues+1)); }
 
-# --- GPU peer-to-peer (PCIe ACS selection) ---
-P2P_ACTIVE=0
-grep -qo 'pci=disable_acs_redir=[^ ]*' /proc/cmdline && P2P_ACTIVE=1
-P2P_CANDIDATES=-1
+# --- ACS: disabled is a valid default; cmdline presence is not evidence. ---
 VSURE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -f "$VSURE_DIR/configure-gpu-p2p.sh" ]]; then
-  P2P_CANDIDATES=$(bash "$VSURE_DIR/configure-gpu-p2p.sh" --report 2>/dev/null | sed -n 's/^ACS_TARGET_COUNT=//p' | head -1)
-  P2P_CANDIDATES=${P2P_CANDIDATES:--1}
-fi
-echo "P2P_ACS_BRIDGES=$P2P_CANDIDATES P2P_ACTIVE=$P2P_ACTIVE"
-if [[ "$P2P_CANDIDATES" =~ ^[0-9]+$ ]] && (( P2P_CANDIDATES > 0 && P2P_ACTIVE == 0 )); then
-  echo '[FAIL] PCIe P2P applicable but not active — run: sudo scripts/configure-gpu-p2p.sh'
-  issues=$((issues+1))
+if grep -Eq '(^|[ ,])((pci=)?(disable_acs_redir|config_acs)=|pcie_acs_override)' /proc/cmdline; then
+  if [[ -n "${ACS_PLAN:-}" ]] && bash "$VSURE_DIR/configure-gpu-p2p.sh" --verify-plan "$ACS_PLAN"; then
+    echo '[INFO] ACS trial plan verified; physical isolation and P2P not tested'
+  else
+    echo '[FAIL] active ACS override requires a verified trial plan (ACS_PLAN=path)'
+    issues=$((issues+1))
+  fi
+else
+  echo '[INFO] no explicit ACS override detected; stock ACS is valid'
 fi
 
 # --- optional ROCm view ---
