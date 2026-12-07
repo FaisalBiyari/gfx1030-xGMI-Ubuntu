@@ -1,6 +1,18 @@
 # Changelog
 
 ## Unreleased
+- Correction 8: require a trusted SHA-256 of the exact five-package checksum
+  manifest, validate pinned ABI/version, architecture, control metadata and
+  required payloads, and install only from private staging. Check the modules
+  package's IOMMU configuration. Reject stale or existing target ABIs, unsafe
+  boot state, unresolved companion dependencies, detected omitted-module use
+  and unexpected APT actions; verify actual installed packages and holds.
+- Fix builder report staging, require fresh output and exact package selection,
+  and request the Ubuntu companion-dependency build switch rather than
+  repacking finished archives. Add package qualification and 17 synthetic
+  regression tests. Explicit boot scheduling and promotion remain disabled
+  pending Correction 9. Full pinned build, real installation and hook/boot
+  recovery qualification remain pending; historical releases unchanged.
 - Correction 7: preserve translated default DMA and add a read-only IOMMU
   baseline audit. Reject known unsafe or ambiguous boot and VFIO options,
   persistent experimental options and unqualified installation environments.
