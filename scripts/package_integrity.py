@@ -252,6 +252,16 @@ def preflight(directory, abi):
     krel, version, expected = bundle_spec(abi)
     fields = validate_packages(directory, abi)
     print('BOOT_MODE=' + secure_boot())
+    # Companion modules are deliberately absent. Do not install on systems
+    # currently using ZFS or the omitted video module, or declaring ZFS mounts.
+    mounts = Path('/proc/self/mountinfo').read_text().splitlines()
+    require(not any(line.partition(' - ')[2].split()[:1] == ['zfs'] for line in mounts),
+            'ZFS filesystem mounted; custom companion modules are unqualified')
+    fstab = Path('/etc/fstab').read_text().splitlines()
+    require(not any(line.split('#', 1)[0].split()[2:3] == ['zfs'] for line in fstab),
+            'ZFS filesystem configured; custom companion modules are unqualified')
+    require(not any(Path('/sys/module', name).exists() for name in ('zfs', 'v4l2loopback')),
+            'omitted companion module in use; independently qualify a supported kernel')
     require(not run(['dpkg', '--audit']).strip(), 'dpkg reports incomplete package state')
     existing = run(['dpkg-query', '-W', '-f=${binary:Package}\t${Status}\n'])
     want = {pkg for pkg, _ in expected.values()}
