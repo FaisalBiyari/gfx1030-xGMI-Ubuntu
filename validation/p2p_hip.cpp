@@ -139,7 +139,7 @@ struct Transfer {
             const auto blocks = static_cast<unsigned>(std::min<std::size_t>((n + 255) / 256, 4096));
             hipLaunchKernelGGL(sm_write, dim3(blocks), dim3(256), 0, stream, d, s, n);
             HIP(hipGetLastError());
-        } else if (mode == "copy") {
+        } else if (mode == "copy" || mode == "copy-nosdma") {
             // A peer copy requests the runtime copy path; engine and physical
             // routing must be independently traced, never inferred from timing.
             HIP(hipMemcpyPeerAsync(d, dst, s, src, n * sizeof(word), stream));
@@ -190,14 +190,21 @@ int main(int argc, char **argv) {
             print_inventory(devices());
             return 0;
         }
-        if (argc != 7) throw std::runtime_error("usage: p2p-hip --list | SRC_BDF DST_BDF sm-write|sm-read|copy|staged WORDS ITERATIONS uni|bi");
+        if (argc != 7) throw std::runtime_error("usage: p2p-hip --list | SRC_BDF DST_BDF sm-write|sm-read|copy|copy-nosdma|staged WORDS ITERATIONS uni|bi");
         const std::string a(argv[1]), b(argv[2]), mode(argv[3]), direction(argv[6]);
         const auto n = parse_number(argv[4], 1, 16 * 1024 * 1024);
         const auto repeats = parse_number(argv[5], 1, 128);
         const bool bi = direction == "bi";
-        if (a == b || (mode != "sm-write" && mode != "sm-read" && mode != "copy" && mode != "staged") ||
+        if (a == b || (mode != "sm-write" && mode != "sm-read" && mode != "copy" && mode != "copy-nosdma" && mode != "staged") ||
             (!bi && direction != "uni") || (bi && mode == "staged"))
             throw std::runtime_error("invalid pair, mode or direction");
+        if (mode == "copy" || mode == "copy-nosdma") {
+            const char *sdma = std::getenv("HSA_ENABLE_SDMA");
+            const char *peer = std::getenv("HSA_ENABLE_PEER_SDMA");
+            if (!sdma || std::string(sdma) != "1" || !peer ||
+                std::string(peer) != (mode == "copy" ? "1" : "0"))
+                throw std::runtime_error("copy mode does not match requested runtime environment");
+        }
         const auto ds = devices();
         const int src = resolve(ds, a), dst = resolve(ds, b);
         if (mode != "staged") {
