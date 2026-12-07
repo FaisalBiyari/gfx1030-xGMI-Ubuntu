@@ -25,7 +25,30 @@ typedef uint16_t u16;
 #define pr_warn(...) ((void)0)
 struct pci_host_bridge { int id; };
 struct pci_bus { struct pci_host_bridge *host; int domain, number; };
-struct device { bool registered; };
+struct device_driver { const char *name; };
+struct device { bool registered, bound; struct device_driver *driver; };
+struct notifier_block { int (*notifier_call)(struct notifier_block *, unsigned long, void *); };
+#define BUS_NOTIFY_BOUND_DRIVER 1
+#define BUS_NOTIFY_UNBIND_DRIVER 2
+#define BUS_NOTIFY_DEL_DEVICE 3
+#define NOTIFY_DONE 0
+#define BIT(n) (1UL<<(n))
+#define READ_ONCE(v) (v)
+#define WRITE_ONCE(p,v) ((p)=(v))
+#define cmpxchg(p,old,new) ((void)(*(p)==(old) ? (*(p)=(new)) : *(p)))
+static int pci_bus_type;
+static struct notifier_block *registered_notifier;
+static bool notifier_failure;
+static struct device_driver amd_driver={"amdgpu"}, vfio_driver={"vfio-pci"};
+static int bus_register_notifier(int *bus, struct notifier_block *nb) {
+    (void)bus; if(notifier_failure) return -EINVAL; assert(!registered_notifier); registered_notifier=nb; return 0;
+}
+static int bus_unregister_notifier(int *bus, struct notifier_block *nb) {
+    (void)bus; assert(registered_notifier==nb); registered_notifier=NULL; return 0;
+}
+static void device_lock(struct device *d) { (void)d; }
+static void device_unlock(struct device *d) { (void)d; }
+static bool device_is_bound(struct device *d) { return d->bound; }
 struct pci_dev {
     struct pci_bus *bus; struct device dev;
     unsigned class, vendor, device, subsystem_vendor, subsystem_device, devfn, refs, vfs;
@@ -51,8 +74,9 @@ static struct pci_dev *pci_get_domain_bus_and_slot(int dom, unsigned bus, unsign
 }
 static void pci_dev_put(struct pci_dev *d) { if(d) {assert(d->refs);d->refs--;}}
 #include "vm-helper.c"
+#include "bare-helper.c"
 enum { PCI_P2PDMA_MAP_NOT_SUPPORTED = -1, PCI_P2PDMA_MAP_THRU_HOST_BRIDGE = 2 };
-static bool mock_cpu_support, mock_whitelist, p2pdma_force_host_bridge;
+static bool mock_cpu_support, mock_whitelist;
 static unsigned recalc_count;
 static bool cpu_supports_p2pdma(void) { return mock_cpu_support; }
 static bool host_bridge_whitelist(struct pci_dev *a, struct pci_dev *b, bool acs) {
@@ -79,10 +103,93 @@ static int map_cache(struct pci_dev *pdev, struct pci_dev *client, int cached) {
 static void reset(void) {
     p2pdma_vm_requested_count=0; p2pdma_vm_invalid=false; p2pdma_vm_bound_count=0;
     memset(p2pdma_vm_bound,0,sizeof(p2pdma_vm_bound));
+    memset(p2pdma_bare_ids,0,sizeof(p2pdma_bare_ids));
+    memset(p2pdma_bare_edges,0,sizeof(p2pdma_bare_edges));
+    memset(p2pdma_bare_devs,0,sizeof(p2pdma_bare_devs));
+    memset(p2pdma_bare_state,0,sizeof(p2pdma_bare_state));
+    p2pdma_bare_present=0; p2pdma_bare_seen=false; p2pdma_bare_enable=false;
+    p2pdma_bare_invalid=false; p2pdma_bare_ready=false;
+    registered_notifier=NULL; notifier_failure=false;
     hypervisor=true;hyper_type=X86_HYPER_KVM;bus2.host=&host1;bus3.host=&host1;
-    for(unsigned i=0;i<3;i++) devs[i]=(struct pci_dev){.bus=i==0?&bus1:i==1?&bus2:&bus3,.dev={true},.class=0x030000,.vendor=0x1002,.device=i==2?0x73ab:0x73a1,.subsystem_vendor=i==2?0x106b:0x1002,.subsystem_device=i==2?0x0222:0x0e34,.pcie=true};
+    for(unsigned i=0;i<3;i++) devs[i]=(struct pci_dev){.bus=i==0?&bus1:i==1?&bus2:&bus3,.dev={.registered=true},.class=0x030000,.vendor=0x1002,.device=i==2?0x73ab:0x73a1,.subsystem_vendor=i==2?0x106b:0x1002,.subsystem_device=i==2?0x0222:0x0e34,.pcie=true};
 }
 static void check_denied(void) { assert(!p2pdma_vm_bind_pairs()); assert(!p2pdma_vm_bound_count); assert(!p2pdma_vm_pair_allowed(&devs[0],&devs[1])); for(unsigned i=0;i<3;i++) assert(!devs[i].refs); }
+static void native_reset(void) {
+    reset(); hypervisor=false; hyper_type=X86_HYPER_NATIVE;
+    mock_cpu_support=false; mock_whitelist=false;
+}
+static void native_ids(void) {
+    assert(!p2pdma_bare_gpu_setup("0@" A));
+    assert(!p2pdma_bare_gpu_setup("1@" B));
+    assert(!p2pdma_bare_pair_setup("0,1"));
+}
+static void native_policy(void) { assert(!p2pdma_force_setup("1")); native_ids(); }
+static void native_denied(void) {
+    assert(!p2pdma_bare_bind()); assert(!p2pdma_bare_ready && !registered_notifier);
+    assert(map_gate(&devs[0],&devs[1])==PCI_P2PDMA_MAP_NOT_SUPPORTED);
+    for(unsigned i=0;i<3;i++) assert(!devs[i].refs);
+}
+static void owner(unsigned i, struct device_driver *drv) {
+    devs[i].dev.driver=drv; devs[i].dev.bound=true;
+    if(registered_notifier) registered_notifier->notifier_call(registered_notifier,BUS_NOTIFY_BOUND_DRIVER,&devs[i].dev);
+}
+static void test_native(void) {
+    native_reset(); native_denied();
+    native_reset(); assert(!p2pdma_force_setup("0")); native_denied();
+    native_reset(); assert(!p2pdma_force_setup("1")); native_denied();
+    native_reset(); native_ids(); native_denied();
+    native_reset(); assert(!p2pdma_force_setup("0")); native_ids(); native_denied();
+    native_reset(); assert(p2pdma_force_setup(NULL)==-EINVAL); native_ids(); native_denied();
+    native_reset(); assert(p2pdma_force_setup("yes")==-EINVAL); native_ids(); native_denied();
+    native_reset(); native_policy(); assert(p2pdma_force_setup("0")==-EINVAL); native_denied();
+    native_reset(); native_policy(); assert(p2pdma_bare_pair_setup("1,0")==-EINVAL); native_denied();
+    native_reset(); native_policy(); assert(p2pdma_bare_gpu_setup("2@" A)==-EINVAL); native_denied();
+    native_reset(); native_policy(); assert(p2pdma_bare_gpu_setup("1@" C)==-EINVAL); native_denied();
+    native_reset(); native_policy(); assert(p2pdma_bare_pair_setup("1,1")==-EINVAL); native_denied();
+    native_reset(); native_policy(); assert(p2pdma_bare_pair_setup("x,1")==-EINVAL); native_denied();
+    native_reset(); native_policy(); assert(!p2pdma_bare_pair_setup("1,2")); native_denied();
+    native_reset(); native_policy(); assert(!p2pdma_bare_gpu_setup("2@" C)); native_denied();
+    native_reset(); native_policy(); devs[1].subsystem_device=0x0e35; native_denied();
+    native_reset(); native_policy(); devs[1].is_virtfn=true; native_denied();
+    native_reset(); native_policy(); devs[1].vfs=1; native_denied();
+    native_reset(); native_policy(); devs[1].untrusted=true; native_denied();
+    native_reset(); native_policy(); bus2.host=&host2; native_denied();
+    native_reset(); native_policy(); hypervisor=true; hyper_type=X86_HYPER_KVM; native_denied();
+    native_reset(); native_policy(); hypervisor=false; hyper_type=2; native_denied();
+    native_reset(); native_policy(); owner(1,&vfio_driver); native_denied();
+    native_reset(); native_policy(); notifier_failure=true; native_denied();
+    native_reset(); native_policy(); owner(0,&amd_driver); owner(1,&amd_driver);
+    assert(!p2pdma_bare_bind() && p2pdma_bare_ready && registered_notifier);
+    assert(p2pdma_bare_pair(&devs[0],&devs[1],true));
+    assert(p2pdma_bare_pair(&devs[1],&devs[0],true));
+    assert(!p2pdma_bare_pair(&devs[0],&devs[2],true));
+    assert(map_gate(&devs[0],&devs[1])==PCI_P2PDMA_MAP_THRU_HOST_BRIDGE);
+    assert(map_gate(&devs[0],&devs[2])==PCI_P2PDMA_MAP_NOT_SUPPORTED);
+    struct pci_dev replacement=devs[1]; assert(!p2pdma_bare_pair(&devs[0],&replacement,false));
+    recalc_count=0;
+    assert(map_cache(&devs[0],&devs[1],PCI_P2PDMA_MAP_NOT_SUPPORTED)==PCI_P2PDMA_MAP_THRU_HOST_BRIDGE);
+    assert(recalc_count==1);
+    devs[1].vfs=1; assert(!p2pdma_bare_pair(&devs[0],&devs[1],true)); devs[1].vfs=0;
+    registered_notifier->notifier_call(registered_notifier,BUS_NOTIFY_UNBIND_DRIVER,&devs[1].dev);
+    assert(!p2pdma_bare_pair(&devs[0],&devs[1],true));
+    assert(map_cache(&devs[0],&devs[1],PCI_P2PDMA_MAP_THRU_HOST_BRIDGE)==PCI_P2PDMA_MAP_NOT_SUPPORTED);
+    assert(recalc_count==2); owner(1,&amd_driver); assert(!p2pdma_bare_pair(&devs[0],&devs[1],true));
+    native_reset(); native_policy(); assert(!p2pdma_bare_bind() && p2pdma_bare_ready);
+    assert(!p2pdma_bare_pair(&devs[0],&devs[1],true)); owner(0,&amd_driver); owner(1,&amd_driver);
+    assert(p2pdma_bare_pair(&devs[0],&devs[1],true));
+    registered_notifier->notifier_call(registered_notifier,BUS_NOTIFY_DEL_DEVICE,&devs[1].dev);
+    assert(!p2pdma_bare_pair(&devs[0],&devs[1],true));
+    native_reset(); native_policy(); assert(!p2pdma_bare_bind()); owner(0,&amd_driver); owner(1,&vfio_driver);
+    assert(!p2pdma_bare_pair(&devs[0],&devs[1],true)); owner(1,&amd_driver); assert(!p2pdma_bare_pair(&devs[0],&devs[1],true));
+    native_reset(); native_policy(); assert(!p2pdma_bare_gpu_setup("2@" C)); assert(!p2pdma_bare_pair_setup("0,2"));
+    owner(0,&amd_driver);owner(1,&amd_driver);owner(2,&amd_driver);assert(!p2pdma_bare_bind());
+    assert(p2pdma_bare_pair(&devs[0],&devs[1],true));assert(p2pdma_bare_pair(&devs[0],&devs[2],true));assert(!p2pdma_bare_pair(&devs[1],&devs[2],true));
+    native_reset(); assert(!p2pdma_force_setup("1"));
+    for(unsigned i=0;i<8;i++) { char p[35]; snprintf(p,sizeof(p),"%x@0000:%02x:00.0@1002:73a1:1002:0e34",i,i+1); assert(!p2pdma_bare_gpu_setup(p)); }
+    for(unsigned i=0;i<8;i++) for(unsigned j=i+1;j<8;j++) {char p[4];snprintf(p,sizeof(p),"%x,%x",i,j);assert(!p2pdma_bare_pair_setup(p));}
+    assert(p2pdma_bare_present==0xff);for(unsigned i=0;i<8;i++) assert(p2pdma_bare_edges[i]==(0xff ^ BIT(i)));
+    puts("Native P2PDMA parser, pair scope, driver lifecycle and cache mock tests PASS");
+}
 int main(void) {
     reset();check_denied();assert(!p2pdma_native_host());
     reset();assert(!p2pdma_vm_pair_setup(AB));assert(!p2pdma_vm_bind_pairs());assert(p2pdma_vm_bound_count==1);assert(p2pdma_vm_pair_allowed(&devs[0],&devs[1]));assert(p2pdma_vm_pair_allowed(&devs[1],&devs[0]));assert(!p2pdma_vm_pair_allowed(&devs[0],&devs[2]));assert(!p2pdma_vm_pair_allowed(&devs[0],&devs[0]));assert(devs[0].refs==1 && devs[1].refs==1);
@@ -110,13 +217,8 @@ int main(void) {
     reset();assert(!p2pdma_vm_pair_setup(AB));devs[1].type=4;check_denied();
     reset();assert(!p2pdma_vm_pair_setup(AB));assert(!p2pdma_vm_pair_setup(AC));devs[2].subsystem_device=0x0223;check_denied();
     reset();for(unsigned i=0;i<P2PDMA_VM_MAX_PAIRS;i++) { char p[66]; snprintf(p,sizeof(p),"0000:01:00.0@1002:73a1:1002:0e34,0000:%02x:00.0@1002:73a1:1002:0e34",i+2); assert(!p2pdma_vm_pair_setup(p));}assert(p2pdma_vm_pair_setup(AC)==-EINVAL);check_denied();
-    reset(); mock_cpu_support=false; mock_whitelist=false; p2pdma_force_host_bridge=false;
+    reset(); mock_cpu_support=false; mock_whitelist=false;
     assert(map_gate(&devs[0],&devs[1])==PCI_P2PDMA_MAP_NOT_SUPPORTED);
-    p2pdma_force_host_bridge=true;
-    assert(map_gate(&devs[0],&devs[1])==PCI_P2PDMA_MAP_NOT_SUPPORTED);
-    hypervisor=false; hyper_type=X86_HYPER_NATIVE;
-    assert(map_gate(&devs[0],&devs[1])==PCI_P2PDMA_MAP_THRU_HOST_BRIDGE);
-    hypervisor=true; hyper_type=X86_HYPER_KVM; p2pdma_force_host_bridge=false;
     mock_cpu_support=true;
     assert(map_gate(&devs[0],&devs[1])==PCI_P2PDMA_MAP_THRU_HOST_BRIDGE);
     mock_cpu_support=false; mock_whitelist=true;
@@ -133,5 +235,6 @@ int main(void) {
     assert(recalc_count==2);
     assert(map_cache(&devs[0],&devs[2],PCI_P2PDMA_MAP_NOT_SUPPORTED)==PCI_P2PDMA_MAP_NOT_SUPPORTED);
     assert(recalc_count==2);
-    puts("VM P2PDMA parser, identity, binding, map-gate and cache mock tests PASS"); return 0;
+    puts("VM P2PDMA parser, identity, binding, map-gate and cache mock tests PASS");
+    test_native(); return 0;
 }

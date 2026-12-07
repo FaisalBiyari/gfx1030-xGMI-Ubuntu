@@ -1,40 +1,248 @@
-Subject: [PATCH] PCI/P2PDMA: keep the legacy force option native-host only
+Subject: [PATCH] PCI/P2PDMA: require explicit native GPU pairs and AMDGPU ownership
 
-Correction 3 compatibility change: a detected VM must not use the
-legacy bare-metal override to bypass the new guest-pair policy. The
-bare-metal option itself is subject to a separate hardening correction.
-Apply after p2pdma-vm-guest.patch.
+Local development patch, applied after p2pdma-vm-guest.patch. Replace the
+legacy global force with strict 0/1 parsing, identity-bound GPU declarations
+and explicit unordered pair edges. Bind only on detected native x86, require
+same host bridge and eligible devices, and permit local grants only while
+both boot-enumerated endpoints have successfully bound to AMDGPU. Revoke
+future local grants on driver unbind or removal; never cache the exception
+by BDF. Existing mappings and upstream routes are unchanged. Physical
+routing, isolation and DMA correctness remain operator qualification gates.
 
 --- a/drivers/pci/p2pdma.c
 +++ b/drivers/pci/p2pdma.c
-@@ -910,8 +910,16 @@
-  * ports per above. If the device is not in the whitelist, return
-  * PCI_P2PDMA_MAP_NOT_SUPPORTED.
-  */
--static enum pci_p2pdma_map_type
--calc_map_type_and_dist(struct pci_dev *provider, struct pci_dev *client,
-+static bool p2pdma_force_host_bridge;
+@@ -21,7 +21,11 @@
+ #include <linux/seq_buf.h>
+ #include <linux/xarray.h>
+ 
+-#include <linux/hex.h>
++#include <linux/hex.h>
++#include <linux/atomic.h>
++#include <linux/bitops.h>
++#include <linux/device/bus.h>
++#include <linux/notifier.h>
+ #include <linux/init.h>
+ #include <linux/string.h>
+ #ifdef CONFIG_X86
+@@ -869,7 +873,200 @@
+ 	return p2pdma_vm_pair_bound(a, b) && p2pdma_vm_topology_ok(a, b);
+ }
+ 
+-static unsigned long map_types_idx(struct pci_dev *client)
++/* Native exception: explicit GPU identities and edges, not a global bypass. */
++#define P2PDMA_BARE_MAX_GPUS 16
++#define P2PDMA_BARE_PENDING 0
++#define P2PDMA_BARE_ACTIVE 1
++#define P2PDMA_BARE_REVOKED 2
++
++static struct p2pdma_vm_endpoint p2pdma_bare_ids[P2PDMA_BARE_MAX_GPUS] __initdata;
++static u16 p2pdma_bare_present __initdata;
++static u16 p2pdma_bare_edges[P2PDMA_BARE_MAX_GPUS] __ro_after_init;
++static struct pci_dev *p2pdma_bare_devs[P2PDMA_BARE_MAX_GPUS] __ro_after_init;
++static int p2pdma_bare_state[P2PDMA_BARE_MAX_GPUS];
++static bool p2pdma_bare_seen __initdata, p2pdma_bare_enable __initdata;
++static bool p2pdma_bare_invalid __initdata;
++static bool p2pdma_bare_ready __ro_after_init;
++
++static int __init p2pdma_bare_bad(void)
++{
++	p2pdma_bare_invalid = true;
++	return -EINVAL;
++}
++
 +static int __init p2pdma_force_setup(char *s)
 +{
-+	p2pdma_force_host_bridge = true;
-+	return 1;
++	if (p2pdma_bare_seen || !s || (strcmp(s, "0") && strcmp(s, "1")))
++		return p2pdma_bare_bad();
++	p2pdma_bare_seen = true;
++	p2pdma_bare_enable = !strcmp(s, "1");
++	return 0;
 +}
 +early_param("p2pdma_force_host_bridge", p2pdma_force_setup);
 +
-+static enum pci_p2pdma_map_type
-+calc_map_type_and_dist(struct pci_dev *provider, struct pci_dev *client,
- 		int *dist, bool verbose)
++static int __init p2pdma_bare_gpu_setup(char *s)
++{
++	struct p2pdma_vm_endpoint ep;
++	int n, i;
++
++	if (!s || strlen(s) != P2PDMA_VM_ENDPOINT_LEN + 2 || s[1] != '@')
++		return p2pdma_bare_bad();
++	n = hex_to_bin(s[0]);
++	if (n < 0 || n >= P2PDMA_BARE_MAX_GPUS ||
++	    (p2pdma_bare_present & BIT(n)) || !p2pdma_vm_parse_endpoint(s + 2, &ep))
++		return p2pdma_bare_bad();
++	for (i = 0; i < P2PDMA_BARE_MAX_GPUS; i++)
++		if ((p2pdma_bare_present & BIT(i)) &&
++		    p2pdma_vm_same_bdf(&ep, &p2pdma_bare_ids[i]))
++			return p2pdma_bare_bad();
++	p2pdma_bare_ids[n] = ep;
++	p2pdma_bare_present |= BIT(n);
++	return 0;
++}
++early_param("p2pdma_bare_gpu", p2pdma_bare_gpu_setup);
++
++static int __init p2pdma_bare_pair_setup(char *s)
++{
++	int a, b;
++
++	if (!s || strlen(s) != 3 || s[1] != ',')
++		return p2pdma_bare_bad();
++	a = hex_to_bin(s[0]);
++	b = hex_to_bin(s[2]);
++	if (a < 0 || b < 0 || a >= P2PDMA_BARE_MAX_GPUS ||
++	    b >= P2PDMA_BARE_MAX_GPUS || a == b ||
++	    (p2pdma_bare_edges[a] & BIT(b)))
++		return p2pdma_bare_bad();
++	p2pdma_bare_edges[a] |= BIT(b);
++	p2pdma_bare_edges[b] |= BIT(a);
++	return 0;
++}
++early_param("p2pdma_bare_pair", p2pdma_bare_pair_setup);
++
++/* Driver name is inspected only under the device lock (or BOUND notifier). */
++static void p2pdma_bare_owner(int n, struct device *dev)
++{
++	if (!device_is_registered(dev)) {
++		WRITE_ONCE(p2pdma_bare_state[n], P2PDMA_BARE_REVOKED);
++		return;
++	}
++	if (!device_is_bound(dev))
++		return;
++	if (dev->driver && !strcmp(dev->driver->name, "amdgpu"))
++		cmpxchg(&p2pdma_bare_state[n], P2PDMA_BARE_PENDING, P2PDMA_BARE_ACTIVE);
++	else
++		WRITE_ONCE(p2pdma_bare_state[n], P2PDMA_BARE_REVOKED);
++}
++
++static int p2pdma_bare_notify(struct notifier_block *nb, unsigned long action,
++			     void *data)
++{
++	struct device *dev = data;
++	int i;
++
++	(void)nb;
++
++	for (i = 0; i < P2PDMA_BARE_MAX_GPUS; i++) {
++		struct pci_dev *pdev = p2pdma_bare_devs[i];
++
++		if (!pdev || &pdev->dev != dev)
++			continue;
++		if (action == BUS_NOTIFY_BOUND_DRIVER)
++			p2pdma_bare_owner(i, dev);
++		else if (action == BUS_NOTIFY_UNBIND_DRIVER ||
++			 action == BUS_NOTIFY_DEL_DEVICE)
++			WRITE_ONCE(p2pdma_bare_state[i], P2PDMA_BARE_REVOKED);
++	}
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block p2pdma_bare_notifier = {
++	.notifier_call = p2pdma_bare_notify,
++};
++
++static int __init p2pdma_bare_bind(void)
++{
++	int i, j;
++	u16 used = 0;
++
++	for (i = 0; i < P2PDMA_BARE_MAX_GPUS; i++)
++		if (p2pdma_bare_edges[i])
++			used |= BIT(i);
++	if (p2pdma_bare_invalid)
++		goto denied;
++	if (!p2pdma_bare_enable && !used && !p2pdma_bare_present)
++		return 0;
++	if (!p2pdma_bare_enable || !p2pdma_native_host() ||
++	    !used || used != p2pdma_bare_present)
++		goto denied;
++	for (i = 0; i < P2PDMA_BARE_MAX_GPUS; i++) {
++		if (!(used & BIT(i)))
++			continue;
++		p2pdma_bare_devs[i] = p2pdma_vm_resolve(&p2pdma_bare_ids[i]);
++		if (!p2pdma_bare_devs[i])
++			goto denied;
++	}
++	for (i = 0; i < P2PDMA_BARE_MAX_GPUS; i++)
++		for (j = i + 1; j < P2PDMA_BARE_MAX_GPUS; j++)
++			if ((p2pdma_bare_edges[i] & BIT(j)) &&
++			    !p2pdma_vm_topology_ok(p2pdma_bare_devs[i], p2pdma_bare_devs[j]))
++				goto denied;
++	if (bus_register_notifier(&pci_bus_type, &p2pdma_bare_notifier))
++		goto denied;
++	for (i = 0; i < P2PDMA_BARE_MAX_GPUS; i++) {
++		struct pci_dev *pdev = p2pdma_bare_devs[i];
++
++		if (!pdev)
++			continue;
++		device_lock(&pdev->dev);
++		p2pdma_bare_owner(i, &pdev->dev);
++		device_unlock(&pdev->dev);
++		if (READ_ONCE(p2pdma_bare_state[i]) == P2PDMA_BARE_REVOKED) {
++			bus_unregister_notifier(&pci_bus_type, &p2pdma_bare_notifier);
++			goto denied;
++		}
++	}
++	smp_store_release(&p2pdma_bare_ready, true);
++	for (i = 0; i < P2PDMA_BARE_MAX_GPUS; i++)
++		for (j = i + 1; j < P2PDMA_BARE_MAX_GPUS; j++)
++			if (p2pdma_bare_edges[i] & BIT(j))
++				pr_info("native pair bound: %s <-> %s (AMDGPU ownership and host qualification required)\n",
++					pci_name(p2pdma_bare_devs[i]), pci_name(p2pdma_bare_devs[j]));
++	return 0;
++
++denied:
++	for (i = 0; i < P2PDMA_BARE_MAX_GPUS; i++) {
++		pci_dev_put(p2pdma_bare_devs[i]);
++		p2pdma_bare_devs[i] = NULL;
++	}
++	pr_warn("native GPU pair policy rejected; local native exception disabled\n");
++	return 0;
++}
++late_initcall(p2pdma_bare_bind);
++
++static bool p2pdma_bare_pair(struct pci_dev *a, struct pci_dev *b, bool active)
++{
++	int i, j;
++
++	if (!smp_load_acquire(&p2pdma_bare_ready) || !a || !b || a == b)
++		return false;
++	for (i = 0; i < P2PDMA_BARE_MAX_GPUS; i++) {
++		if (p2pdma_bare_devs[i] != a)
++			continue;
++		for (j = 0; j < P2PDMA_BARE_MAX_GPUS; j++) {
++			if (p2pdma_bare_devs[j] != b || !(p2pdma_bare_edges[i] & BIT(j)))
++				continue;
++			if (!active)
++				return true;
++			return READ_ONCE(p2pdma_bare_state[i]) == P2PDMA_BARE_ACTIVE &&
++			       READ_ONCE(p2pdma_bare_state[j]) == P2PDMA_BARE_ACTIVE &&
++			       p2pdma_vm_topology_ok(a, b);
++		}
++	}
++	return false;
++}
++
++static unsigned long map_types_idx(struct pci_dev *client)
  {
- 	enum pci_p2pdma_map_type map_type = PCI_P2PDMA_MAP_THRU_HOST_BRIDGE;
-@@ -988,8 +996,9 @@
- 	acs_redirects = true;
- 
- map_through_host_bridge:
--	if (!cpu_supports_p2pdma() &&
--	    !host_bridge_whitelist(provider, client, acs_redirects)) {
-+	if (!cpu_supports_p2pdma() &&
-+	    !host_bridge_whitelist(provider, client, acs_redirects) &&
-+	    !(p2pdma_force_host_bridge && p2pdma_native_host())) {
+ 	return (pci_domain_nr(client->bus) << 16) | pci_dev_id(client);
+ }
+@@ -991,7 +1188,8 @@
+ 	if (!cpu_supports_p2pdma() &&
+ 	    !host_bridge_whitelist(provider, client, acs_redirects)) {
  		/* Do not cache a local exception using a reusable PCI BDF. */
- 		if (p2pdma_vm_pair_allowed(provider, client))
+-		if (p2pdma_vm_pair_allowed(provider, client))
++		if (p2pdma_vm_pair_allowed(provider, client) ||
++		    p2pdma_bare_pair(provider, client, true))
  			return map_type;
+ 		if (verbose)
+ 			pci_warn(client, "cannot be used for peer-to-peer DMA as the client and provider (%s) do not share an upstream bridge or whitelisted host bridge\n",
+@@ -1333,7 +1531,8 @@
+ 	client = to_pci_dev(dev);
+ 
+ 	/* Re-evaluate bound pairs rather than consuming stale BDF cache entries. */
+-	if (p2pdma_vm_pair_bound(pdev, client))
++	if (p2pdma_vm_pair_bound(pdev, client) ||
++	    p2pdma_bare_pair(pdev, client, false))
+ 		return calc_map_type_and_dist(pdev, client, &dist, false);
+ 
+ 	rcu_read_lock();

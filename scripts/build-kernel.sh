@@ -189,7 +189,7 @@ fi
 ok 'V620 powercap floor in place (other boards unaffected: PCI-ID gated)'
 
 # -------------------------------------------------- VM P2PDMA guest support -
-banner 'P2PDMA policy (explicit VM pairs; native-host legacy force option)'
+banner 'P2PDMA policy (explicit VM and native GPU pairs)'
 # The two patches share context. Validate them in their declared order in an
 # isolated temporary tree; reject old, partial or already-modified sources.
 P2P_STAGE=$(mktemp -d "$WORK/p2pdma-stage.XXXXXXXX")
@@ -208,14 +208,18 @@ cp "$SRC/drivers/pci/p2pdma.c" "$P2P_STAGE/drivers/pci/p2pdma.c"
   done
   grep -Fq 'early_param("p2pdma_vm_pair", p2pdma_vm_pair_setup);' drivers/pci/p2pdma.c ||
     die 'VM pair policy missing'
-  grep -Fq '!(p2pdma_force_host_bridge && p2pdma_native_host())' drivers/pci/p2pdma.c ||
-    die 'native-host guard missing'
+  grep -Fq 'early_param("p2pdma_force_host_bridge", p2pdma_force_setup);' drivers/pci/p2pdma.c ||
+    die 'native opt-in missing'
+  grep -Fq 'p2pdma_bare_pair(provider, client, true)' drivers/pci/p2pdma.c ||
+    die 'native pair gate missing'
+  grep -Fq 'p2pdma_bare_pair(pdev, client, false)' drivers/pci/p2pdma.c ||
+    die 'native cache guard missing'
 ) || { rm -rf -- "$P2P_STAGE"; die 'P2PDMA patch staging failed'; }
 cp "$P2P_STAGE/drivers/pci/p2pdma.c" "$SRC/drivers/pci/p2pdma.c"
 cmp -s "$P2P_STAGE/drivers/pci/p2pdma.c" "$SRC/drivers/pci/p2pdma.c" ||
   die 'P2PDMA copy-back verification failed; discard source workspace'
 rm -rf -- "$P2P_STAGE"
-ok 'P2PDMA patches staged, applied and verified (VM exception default off)'
+ok 'P2PDMA patches staged, applied and verified (local exceptions default off)'
 
 # ------------------------------------------ archive-only dep stripping -----
 # linux-modules for a CUSTOM ABI would otherwise depend on
@@ -353,7 +357,7 @@ ok 'deps stripped for custom ABI'
   echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"
   echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
   echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
-  echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"; echo "p2pdma_vm_guest=explicit_boot_bound_pairs"; echo "p2pdma_bare_force=native_host_only_legacy"
+  echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=yes"; echo "p2pdma_vm_guest=explicit_boot_bound_pairs"; echo "p2pdma_bare_force=explicit_native_gpu_pairs"
 } > "$OUT/MANIFEST.txt"
 ok "$found debs + SHA256SUMS + MANIFEST.txt in $OUT"
 echo; echo "DONE. Install on the same-class machine:"
