@@ -12,6 +12,8 @@ import re
 import subprocess
 import sys
 
+from iommu_policy import check_options as check_iommu_options, audit_loaded_modules
+
 BDF = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]$")
 REDIR = ("ReqRedir", "CmpltRedir", "EgressCtrl")
 ACS_BITS = ("SrcValid", "TransBlk", *REDIR, "UpstreamFwd", "DirectTrans")
@@ -138,6 +140,7 @@ def has_acs_option(text):
 
 def check_cmdline(cmdline, expected=None):
     """Allow only the exact standalone planned ACS token; reject known bypasses."""
+    check_iommu_options(cmdline)
     found = []
     for token in cmdline.split():
         if has_acs_option(token):
@@ -377,6 +380,7 @@ def main():
         print("ACS_BOOT_SOURCES=NO_KNOWN_OVERRIDE (not attestation)")
         return
     native_check()
+    audit_loaded_modules(Path('/'))
     devices = inventory(Path("/sys/bus/pci/devices"))
     check_host_ownership(devices)
     if args.verify_plan:
