@@ -92,6 +92,24 @@ addresses, or paths appear here.
 
 ## Known issues and open questions
 
+- Correction 7 (unreleased): preserve translated default DMA; never add or
+  rewrite IOMMU/ACS boot arguments, unsafe VFIO settings or per-device
+  domain types automatically. `iommu=nopt` selects translated defaults,
+  not a prohibition on protected VFIO. Historical global pt/off caused
+  Mac Pro T2 storage failures. The read-only `scripts/iommu_policy.py`
+  audits known boot and module sources, current options and Apple NVMe
+  evidence; the builder and installer also inspect the image config for
+  translated defaults, built-in IOMMU/interrupt-remapping support and
+  absence of built-in boot arguments. Compiled translated lazy DMA is
+  accepted, not an explicit lazy override. Containers and uncertain
+  virtualization environments are not eligible for installation.
+  Guest checks do not establish host isolation; no virtual IOMMU is
+  mandatory in a guest. Tests: `python3 tests/test-iommu-policy.py` and
+  `python3 tests/test-acs-policy.py`. See
+  `docs/IOMMU-QUALIFICATION.md`; full build, boot, storage and physical
+  VFIO qualification remain pending. Literal source scans do not resolve
+  dynamic bootloader expressions or attest actual mappings.
+
 - Correction 4 (unreleased): native P2PDMA exception defaults off and
   requires a single explicit `p2pdma_force_host_bridge=1`, exact indexed GPU
   identities, and independently qualified pair edges. Zero disables it;
