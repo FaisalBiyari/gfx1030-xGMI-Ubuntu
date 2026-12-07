@@ -54,6 +54,13 @@ sudo lspci -Dvv
 sudo journalctl -k -b --no-pager
 ```
 
+Follow [IOMMU qualification](IOMMU-QUALIFICATION.md) on the intended
+Ubuntu guest and independently review the host configuration.
+A virtual IOMMU is not mandatory for full-device VFIO assignment.
+Translated default DMA (`iommu=nopt`) does not prohibit VFIO; never
+enable unsafe interrupt or no-IOMMU settings to obtain a peer route.
+The guest audit does not attest host device isolation.
+
 On Proxmox also capture the VM configuration and the host IOMMU-group
 membership. Keep logs local or redact private infrastructure details
 before sharing.
