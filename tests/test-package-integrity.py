@@ -195,16 +195,14 @@ class Integrity(unittest.TestCase):
         for bad in (good + '\nRemv unrelated [1]', good + '\nInst extra (1 local-deb [amd64])', good.replace(VERSION, 'old', 1), good.split('\n',1)[1]):
             with self.assertRaises(ValueError): p.check_simulation(bad, EXPECTED, VERSION)
 
-    def test_narrow_dependency_rewrite(self):
-        base = f'Package: linux-modules-{KREL}\nVersion: {VERSION}\nArchitecture: amd64\n'
-        zfs = f'linux-main-modules-zfs-{KREL}'
-        video = f'linux-main-modules-v4l2loopback-{KREL}'
-        ctl = base + f'Depends: wireless-regdb, {zfs} (= {VERSION}),\n {video}, libc6 (>= 2) | other\nDescription: test\n'
-        new, removed = p.strip_dependencies(ctl, ABI)
-        self.assertEqual(removed, [zfs, video])
-        self.assertIn('Depends: wireless-regdb, libc6 (>= 2) | other\n', new)
-        for bad in (zfs+' | alternative', zfs+' (= wrong)', 'linux-main-modules-unknown-'+KREL, zfs+', '+zfs):
-            with self.assertRaises(ValueError): p.strip_dependencies(base+'Depends: '+bad+'\n', ABI)
+    def test_archive_only_dependency_rejected(self):
+        name, (pkg, arch) = next((n, v) for n, v in EXPECTED.items() if v[0].startswith('linux-modules-'))
+        for dep in ('linux-main-modules-zfs-' + KREL,
+                    'linux-main-modules-v4l2loopback-' + KREL,
+                    'linux-main-modules-unknown-' + KREL):
+            self.make_deb(self.src / name, pkg, arch, VERSION, depends=dep)
+            with tempfile.TemporaryDirectory(dir=self.root) as stage, self.assertRaises(ValueError):
+                p.stage_bundle(self.src, Path(stage), ABI, self.reseal())
 
     def test_real_apt_simulation(self):
         if not shutil.which('apt-get'):
