@@ -47,7 +47,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ "${ID:-}" == ubuntu && "${VERSION_ID:-}" == 26.04 &&
    "$(uname -m)" == x86_64 && "$(dpkg --print-architecture)" == amd64 ]] ||
   die 'Ubuntu 26.04 amd64 required'
-for t in python3 dpkg dpkg-deb dpkg-query apt-get apt-mark depmod modinfo flock grub-editenv grub-probe grub-mkrelpath grub-script-check findmnt lsblk; do
+for t in python3 dpkg dpkg-deb dpkg-query apt-get apt-mark depmod modinfo flock grub-editenv grub-probe grub-mkrelpath grub-script-check findmnt lsblk systemctl; do
   command -v "$t" >/dev/null || die "missing tool: $t"
 done
 # Cooperative lock for this installer, not a replacement for dpkg locks.
@@ -62,6 +62,7 @@ if grep -q '^next_entry=.' <<< "$GRUB_ENV"; then
   die 'one-time boot already pending; resolve before installation'
 fi
 
+python3 "$SCRIPT_DIR/legacy_policy.py" --check-clean || die 'legacy automation audit failed; see docs/LEGACY-MIGRATION.md'
 python3 "$SCRIPT_DIR/gpu-p2p-detect.py" --check-clean || die 'ACS audit failed'
 python3 "$SCRIPT_DIR/iommu_policy.py" --check-install || die 'IOMMU audit failed'
 STAGE=$(mktemp -d /var/tmp/gfx1030-install.XXXXXXXX)
