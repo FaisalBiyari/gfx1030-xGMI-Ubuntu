@@ -152,14 +152,14 @@ def kfd_inventory(root, devices):
     for p in sorted(base.iterdir()):
         if not p.name.isdecimal():
             continue
-        gpu_id = number(p / 'gpu_id')
+        gpu_id = number(p / 'gpu_id', maximum=0xffffffff)
         if not gpu_id:  # CPU node
             continue
         props = properties(read(p / 'properties'))
         keys = ('domain', 'location_id', 'vendor_id', 'device_id', 'drm_render_minor', 'hive_id')
         require(all(k in props for k in keys), 'missing KFD identity property')
         domain, location, vendor, device, minor, hive = (int(props[k]) for k in keys)
-        require(0 <= domain <= 0xffff and 0 <= location <= 0xffff and 128 <= minor <= 0xffff,
+        require(0 <= domain <= 0xffff and 0 <= location <= 0xffff and 128 <= minor <= 0xffff and 0 <= hive <= U64,
                 'invalid KFD domain/location/render identity')
         bdf = f'{domain:04x}:{location >> 8:02x}:{location >> 3 & 31:02x}.{location & 7}'
         render = root / 'sys/class/drm' / f'renderD{minor}' / 'device'
@@ -294,6 +294,15 @@ def run(args, timeout=90):
                           env={**os.environ, 'LC_ALL': 'C'}).stdout
 
 
+def verify_running_version(root, version):
+    signature = read(root / 'proc/version_signature').split()
+    require(len(signature) == 3 and signature[0] == 'Ubuntu' and
+            signature[1] == version + '-generic' and
+            re.fullmatch(r'7\.0(?:\.\d+)?(?:[-.][A-Za-z0-9.+-]+)?', signature[2]),
+            'running Ubuntu version signature does not match expected package version')
+    return ' '.join(signature)
+
+
 def verify_config(root, release):
     from iommu_policy import check_config
     boot = read(root / 'boot' / ('config-' + release))
@@ -343,15 +352,14 @@ class Report:
         return 1 if self.fail else 2 if self.missing or p2p else 0
 
 
-def main():
+def main(argv=None, root=Path('/')):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--expect', type=Path)
     parser.add_argument('--acs-plan', type=Path, default=os.environ.get('ACS_PLAN'))
     parser.add_argument('--p2p', action='store_true')
     parser.add_argument('--strict', action='store_true', help='compatibility no-op; failures always nonzero')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     report = Report()
-    root = Path('/')
     release = os.uname().release
     print('KERNEL=' + release)
     print('SCOPE=kernel/hardware metadata only; no numerical peer transfer or DMA isolation test')
@@ -372,9 +380,11 @@ def main():
     match = RELEASE.fullmatch(release)
     if match and int(match[1]) >= 4345:
         def package():
-            from package_integrity import verify_installed
+            from package_integrity import verify_installed, bundle_spec
             verify_installed(match[1])
-        report.check('installed package metadata (not binary attestation)', package)
+            _, version, _ = bundle_spec(match[1])
+            return verify_running_version(root, version)
+        report.check('running version signature and installed metadata (not binary attestation)', package)
         report.check('kernel config', lambda: verify_config(root, release))
         def module():
             vermagic = run(['modinfo', '-k', release, '-F', 'vermagic', 'amdgpu']).split()
