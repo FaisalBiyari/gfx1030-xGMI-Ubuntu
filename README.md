@@ -17,7 +17,7 @@ Resizable BAR. This kernel restores both:
 
 ## Installation
 
-**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit and ACS safety changes.
+**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit, ACS and IOMMU safety changes.
 Existing v1.3.0 binaries are unchanged and do not contain these changes.
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
@@ -25,7 +25,8 @@ the [XGMI](docs/XGMI-QUALIFICATION.md), [PCI](docs/PCI-QUALIFICATION.md) and
 [VM P2PDMA](docs/VM-P2PDMA-QUALIFICATION.md) and
 [native P2PDMA](docs/BARE-P2PDMA-QUALIFICATION.md), and
 [V620 power](docs/V620-POWER-QUALIFICATION.md), and
-[ACS](docs/ACS-QUALIFICATION.md) qualification plans.
+[ACS](docs/ACS-QUALIFICATION.md), and [IOMMU](docs/IOMMU-QUALIFICATION.md)
+qualification plans.
 
 The experimental V620 range extension requires the driver-load option
 `amdgpu.v620_min_powercap_120w=1`. It does not establish that 120 W is
@@ -39,8 +40,13 @@ not enable it. See the native qualification guide before migrating.
 Stock ACS is the default on host and guest. The installer never applies
 ACS overrides; `--no-p2p` is retained for compatibility only. It rejects
 known legacy overrides before installation. Read the ACS migration guide
-first. Do not automatically promote the development kernel: installer
-and GRUB safety still require separate review.
+first. Translated DMA is the supported baseline; do not use global
+`iommu=pt` or `iommu=off`, particularly on Mac Pro 2019 T2 storage.
+`iommu=nopt` selects translation and does not disable protected VFIO.
+The installer audits known boot sources and the target image configuration;
+it never rewrites IOMMU settings. See the IOMMU guide before installation.
+Do not automatically promote the development kernel: installer and GRUB
+safety still require separate review.
 
 ### Method 1 — release packages (recommended)
 
@@ -106,6 +112,7 @@ GPU approval, snapshot-bound trial planning and post-boot verification.
 - `docs/COMPATIBILITY.md` — supported hardware, VM notes, health checks
 - `docs/VM-P2PDMA-QUALIFICATION.md` — explicit guest-pair policy and host/guest qualification
 - `docs/BARE-P2PDMA-QUALIFICATION.md` — explicit native-pair policy, migration and qualification
+- `docs/IOMMU-QUALIFICATION.md` — translated DMA defaults, T2 storage and guest/host qualification
 - `docs/ACS-QUALIFICATION.md` — stock isolation, legacy migration and read-only trial planning
 - `docs/V620-POWER-QUALIFICATION.md` — experimental opt-in and power/thermal qualification
 - `AGENT.md` — build environment notes, references, known issues
