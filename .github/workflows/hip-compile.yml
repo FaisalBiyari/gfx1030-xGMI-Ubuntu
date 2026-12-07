@@ -22,7 +22,7 @@ jobs:
           set -Eeuo pipefail
           git rev-parse HEAD
           git hash-object validation/p2p_hip.cpp validation/p2p_pattern.hpp
-          image=ubuntu:resolute-20261105.1
+          image=ubuntu:resolute-20261105.1@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
           docker pull "$image"
           docker image inspect --format '{{index .RepoDigests 0}}' "$image"
           docker run --rm --security-opt=no-new-privileges --mount "type=bind,src=$PWD/validation,dst=/source,readonly" "$image" bash -ec '
@@ -33,7 +33,8 @@ jobs:
             hipcc --version
             HIP_PLATFORM=amd hipcc -std=c++17 -O2 --offload-arch=gfx1030 -x hip /source/p2p_hip.cpp -o /tmp/p2p-hip
             test -s /tmp/p2p-hip
-            file /tmp/p2p-hip
+            readelf -h /tmp/p2p-hip
+            readelf -SW /tmp/p2p-hip
             sha256sum /tmp/p2p-hip
             echo "HIP_COMPILE=PASS; GPU_EXECUTION=NOT_TESTED"
           '
