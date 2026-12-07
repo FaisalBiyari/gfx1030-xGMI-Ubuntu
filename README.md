@@ -17,7 +17,7 @@ Resizable BAR. This kernel restores both:
 
 ## Installation
 
-**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit, ACS, IOMMU, package-integrity and managed GRUB changes.
+**Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit, ACS, IOMMU, package-integrity, managed GRUB and legacy automation retirement changes.
 Existing v1.3.0 binaries are unchanged and do not contain these changes.
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
@@ -47,6 +47,9 @@ The installer audits known boot sources and the target modules-package configura
 it never rewrites IOMMU settings. See the IOMMU guide before installation.
 The managed boot workflow requires a qualified known-good fallback before
 installation. See [GRUB qualification](docs/GRUB-QUALIFICATION.md).
+Existing installations must first retire known legacy systemd automation,
+helpers and pending state using [legacy migration](docs/LEGACY-MIGRATION.md).
+The current tools do not install an automatic promotion service.
 
 ### Method 1 — approved development packages (qualification only)
 
@@ -65,7 +68,14 @@ python3 scripts/package_integrity.py verify --abi 4345 \
 
 Follow [package qualification](docs/PACKAGE-QUALIFICATION.md) and
 [GRUB qualification](docs/GRUB-QUALIFICATION.md) before any installation.
-On a disposable qualification system only, establish the documented saved
+On a disposable qualification system only, first review the legacy
+migration guide and run the read-only conflict audit:
+
+```bash
+sudo python3 scripts/legacy_policy.py --check-clean
+```
+
+Resolve any conflicts before continuing. Establish the documented saved
 default and recovery prerequisites, then run:
 
 ```bash
@@ -111,10 +121,12 @@ checksums and a manifest are written to `build-*/out/`; use a fresh
 workspace. Authenticate the resulting manifest digest independently and
 follow the package qualification guide before installation.
 
-The historical bare-metal Mac Pro 2019 all-in-one script is retained at
-`patches/suite/MacPro2019LocalAI-AllInOne-v07.sh` for reference. Its embedded
-XGMI implementation predates the current patch and its installation workflow is
-disabled for execution on main. Use `scripts/build-kernel.sh` for new builds.
+The historical all-in-one filename
+`patches/suite/MacPro2019LocalAI-AllInOne-v07.sh` contains only an inert
+retirement notice. Its original implementation remains in Git history.
+Do not run older versions for migration. Use the current builder, package
+installer and explicit boot manager; there is no automatic reboot or
+systemd promotion workflow.
 The current read-only ACS report is available on qualified native hosts:
 
 ```bash
@@ -130,6 +142,7 @@ GPU approval, snapshot-bound trial planning and post-boot verification.
 - `docs/COMPATIBILITY.md` — supported hardware, VM notes, health checks
 - `docs/VM-P2PDMA-QUALIFICATION.md` — explicit guest-pair policy and host/guest qualification
 - `docs/BARE-P2PDMA-QUALIFICATION.md` — explicit native-pair policy, migration and qualification
+- `docs/LEGACY-MIGRATION.md` — controlled retirement of legacy installers and boot automation
 - `docs/GRUB-QUALIFICATION.md` — known-good boot probe, trial, promotion and rollback
 - `docs/PACKAGE-QUALIFICATION.md` — exact bundle integrity, installation preflight and recovery gates
 - `docs/IOMMU-QUALIFICATION.md` — translated DMA defaults, T2 storage and guest/host qualification
@@ -143,5 +156,7 @@ GPU approval, snapshot-bound trial planning and post-boot verification.
 GPL-2.0 (derived from the Linux kernel). Ubuntu and upstream copyrights retained.
 Not affiliated with Canonical, Apple, AMD, or the Linux kernel project.
 
-## v1.3.0 (current)
-Bare-metal V620 P2P: p2pdma_force_host_bridge flag — 12.2 GiB/s same-backplane verified. See CHANGELOG.md for the four-element recipe.
+## v1.3.0 (historical release baseline)
+Reported bare-metal V620 P2P: 12.2 GiB/s same-backplane. These are historical
+results, not qualification of the development policies. Do not reproduce
+the old isolation-reducing boot or service recipe on the current workflow.
