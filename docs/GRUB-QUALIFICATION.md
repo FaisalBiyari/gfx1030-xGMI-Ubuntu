@@ -31,6 +31,19 @@ boot may require manual console intervention or a power cycle.
 
 ## Prepare a known-good baseline
 
+First review [legacy migration](LEGACY-MIGRATION.md) and require a clean
+read-only legacy automation audit:
+
+```bash
+sudo python3 scripts/legacy_policy.py --check-clean
+```
+
+The managed boot actions refuse known old services, helpers, pending
+state and unavailable systemd evidence. The current workflow does not
+install a systemd promotion service. Do not attempt to import old
+pending state into the new journal.
+
+
 Use the package and IOMMU qualification guides first. Stop workloads and
 other package managers, including unattended maintenance. Independently
 review GRUB configuration, all boot paths, root device and firmware boot
@@ -161,6 +174,11 @@ Promotion does not reboot or establish an independent hardware PASS.
 Verify the new default and perform controlled boot/recovery tests.
 
 ## Rollback and recovery
+
+The legacy audit also applies to managed rollback, confirmation and
+archival. The status action remains available for inspection. If a
+legacy conflict cannot safely be retired, use manual console recovery
+rather than bypassing the audit.
 
 On a failed or interrupted operation, inspect the journal and GRUB
 environment before rebooting. From a working supported kernel, request:
