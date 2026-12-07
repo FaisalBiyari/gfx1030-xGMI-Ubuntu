@@ -73,9 +73,10 @@ Check every requested edge against "native pair bound:" log messages.
 These indicate identity binding, not AMDGPU activation or successful
 P2P. Inspect driver ownership and test actual data transfers.
 Existing installers and verification scripts are not authorization
-mechanisms. Use --no-p2p during controlled development installs to
-skip new ACS changes (does not undo previous overrides). Do not
-automatically promote the trial kernel.
+mechanisms. Installation never changes ACS; retire earlier overrides
+before installation. Any dedicated native ACS trial is a separate
+[qualification procedure](ACS-QUALIFICATION.md). Do not automatically
+promote the trial kernel.
 
 ## Required tests
 
