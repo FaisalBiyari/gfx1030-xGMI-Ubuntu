@@ -11,12 +11,14 @@ import subprocess
 import boot_state as journal
 import grub_policy as grub
 import package_integrity as pkg
+import legacy_policy as legacy
 
 require = pkg.require
 run = pkg.run
 
 
 def audit():
+    legacy.require_clean()
     here = Path(__file__).resolve().parent
     pkg.secure_boot()
     pkg.check_companion_baseline()
@@ -211,6 +213,7 @@ def promote(report, report_digest):
 
 
 def rollback():
+    legacy.require_clean()
     # No target verification: rollback must remain possible after target failure.
     grub.check_layout()
     # A failed installation can legitimately regenerate the config. For
@@ -239,6 +242,7 @@ def rollback():
 
 
 def confirm_rollback():
+    legacy.require_clean()
     grub.check_layout()
     state = state_for('rollback-pending')
     assert_config(state)
@@ -251,6 +255,7 @@ def confirm_rollback():
 
 
 def archive():
+    legacy.require_clean()
     grub.check_layout()
     state = state_for('rolled-back')
     assert_config(state)
