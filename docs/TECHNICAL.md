@@ -188,14 +188,33 @@ guests on the affected fabric. ACS steering makes P2P possible; it is not
 proof of correct peer transfers (verify with `rocm-smi --showtopo` and a
 peer bandwidth test).
 
-## 6. V620 minimum power limit floor
+## 6. V620 minimum power limit floor (Correction 5)
 
-The V620 reference board's VBIOS declares 250 W as the *minimum* power
-limit; the driver trusts that value, so `power1_cap` writes below 250 W are
-rejected with `EINVAL` even though the SMU accepts down to 120 W. The suite
-patches `sienna_cichlid_get_power_limit()` to clamp the reported minimum to
-120 W — and only for the exact 4-tuple PCI match `1002:73a1:1002:0e34`
-(AMD V620 reference board). No VBIOS, `pp_table` or `pp_features` access;
-other boards execute the original code path unchanged. The kernel change
-only opens the writable range; applying an actual cap remains a userspace
-decision (`/sys/class/hwmon/*/power1_cap`).
+The historical patch unconditionally lowered the driver-computed minimum
+to 120 W for the reference V620 PCI tuple. Firmware acceptance of 120 W
+was not qualified by this project. The development implementation is
+disabled by default and requires the read-only driver-load parameter
+`amdgpu.v620_min_powercap_120w=1`.
+
+The extension is limited to PCI tuple `1002:73a1:1002:0e34`, Sienna
+Cichlid, MP1 IP 11.0.7, enabled SMU power management, AC power, and
+eligible non-VF devices without active VFs, untrusted or disconnected
+status. A successful live SMU PPT query, both bound outputs, a computed
+stock minimum of exactly 250 W, and coherent, representable percentage
+and maximum calculations are required. The checks gate only the local
+extension; the existing stock calculations are not redesigned.
+
+Only the reported minimum is lowered. Current, default and maximum
+limits are unchanged by the extension, and no cap is written
+automatically. There are no changes to VBIOS, firmware tables, voltage,
+fan or thermal protections. An SMU-context flag records that the range
+was extended. The backend setter rechecks below-stock requests against
+current eligibility, the PPT feature and the cached bounds, and delegates
+accepted requests to the original SMU setter, preserving firmware errors.
+It does not restore a previously applied cap if eligibility changes.
+
+Full-device VFIO is not proof of host power ownership. The parameter
+applies to all eligible reference boards initialized by the driver.
+The 120 W range, physical thermal behavior and reset/resume recovery
+require independent qualification; do not enable the option on
+unqualified hardware. See [V620-POWER-QUALIFICATION.md](V620-POWER-QUALIFICATION.md).
