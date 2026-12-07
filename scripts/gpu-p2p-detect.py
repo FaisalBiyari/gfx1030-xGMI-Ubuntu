@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 from iommu_policy import check_options as check_iommu_options, audit_loaded_modules, audit_boot_sources
+from legacy_policy import require_clean as require_legacy_clean
 
 BDF = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]$")
 REDIR = ("ReqRedir", "CmpltRedir", "EgressCtrl")
@@ -379,6 +380,7 @@ def main():
                 "active ACS override; return to clean baseline")
         print("ACS_BOOT_SOURCES=NO_KNOWN_OVERRIDE (not attestation)")
         return
+    require_legacy_clean()
     native_check()
     audit_boot_sources(Path('/'))
     audit_loaded_modules(Path('/'))
