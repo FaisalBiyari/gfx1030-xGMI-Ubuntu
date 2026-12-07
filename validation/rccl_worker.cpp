@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Single-process, multi-GPU RCCL correctness worker; no network listener.
 #include <hip/hip_runtime.h>
+#include <hip/hip_fp16.h>
+#include <hip/hip_bfloat16.h>
 #if __has_include(<rccl/rccl.h>)
 #include <rccl/rccl.h>
 #else
@@ -93,10 +95,10 @@ template <typename T> struct Rank {
                unsigned ranks, std::size_t n, unsigned it, unsigned ep) const {
         const auto count = source ? ns : nr;
         if (i < collective::guard || i >= count+collective::guard)
-            return static_cast<T>(collective::guard_value(rank,i,source,it,ep));
+            return static_cast<T>(static_cast<float>(collective::guard_value(rank,i,source,it,ep)));
         const auto k = i-collective::guard;
-        return static_cast<T>(source ? collective::input(rank,k,it,ep) :
-            completed ? collective::output(op,rank,ranks,k,n,it,ep) : collective::poison);
+        return static_cast<T>(static_cast<float>(source ? collective::input(rank,k,it,ep) :
+            completed ? collective::output(op,rank,ranks,k,n,it,ep) : collective::poison));
     }
     void initialize(const std::string &op, unsigned ranks, std::size_t n, unsigned it, unsigned ep) {
         HIP(hipSetDevice(device));
@@ -118,7 +120,7 @@ template <typename T> struct Rank {
                 const auto want=expected(i,source,completed,op,ranks,n,it,ep);
                 // Float payloads and sums remain exactly representable.
                 // NaN and infinities also fail comparison.
-                if (host[i]!=want)
+                if (static_cast<float>(host[i])!=static_cast<float>(want))
                     throw std::runtime_error("data mismatch rank="+std::to_string(rank)+
                         " word="+std::to_string(i)+" source="+std::to_string(source)+
                         " iteration="+std::to_string(it)+" epoch="+std::to_string(ep));
@@ -212,7 +214,7 @@ int main(int argc,char **argv) {
     try {
         const auto all=inventory();
         if (argc==2 && std::string(argv[1])=="--list") { list(all); return 0; }
-        if (argc<8 || argc>22) throw std::runtime_error("usage: rccl-worker OP int32|float32 COUNT ITERATIONS EPOCHS BDF BDF [...]");
+        if (argc<8 || argc>22) throw std::runtime_error("usage: rccl-worker OP int32|float32|float16|bfloat16 COUNT ITERATIONS EPOCHS BDF BDF [...]");
         std::string op(argv[1]),dtype(argv[2]);
         if (op!="all-reduce" && op!="all-gather" && op!="reduce-scatter" && op!="broadcast")
             throw std::runtime_error("invalid operation");
@@ -228,6 +230,8 @@ int main(int argc,char **argv) {
         if (it<selected.size()) throw std::runtime_error("iterations must cover every broadcast root");
         if (dtype=="int32") run<std::int32_t>(selected,op,dtype,ncclInt32,n,it,ep);
         else if (dtype=="float32") run<float>(selected,op,dtype,ncclFloat32,n,it,ep);
+        else if (dtype=="float16") run<__half>(selected,op,dtype,ncclFloat16,n,it,ep);
+        else if (dtype=="bfloat16") run<hip_bfloat16>(selected,op,dtype,ncclBfloat16,n,it,ep);
         else throw std::runtime_error("invalid dtype");
         return 0;
     } catch (const std::exception &e) {
