@@ -37,6 +37,18 @@ translated endpoint policy.
 
 ## Retire legacy persistent configuration
 
+Follow [legacy migration](LEGACY-MIGRATION.md) before preparing any
+ACS report, plan or post-boot verification. Retire known legacy systemd
+units, helper files and pending state through the controlled procedure.
+The native planner refuses these conflicts and unavailable systemd
+evidence; its separate --check-clean mode audits boot sources only.
+Neither audit performs automatic cleanup or modifies PCI state.
+
+```bash
+sudo python3 scripts/legacy_policy.py --check-clean
+```
+
+
 Before any package install or trial, review the old configuration from
 a maintenance console. The existing installer refuses the managed legacy
 drop-in at /etc/default/grub.d/gfx1030-xgmi-p2p.cfg and scans known persistent
