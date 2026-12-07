@@ -12,8 +12,8 @@ from package_integrity import require
 
 STATE_DIR = Path('/var/lib/gfx1030-xgmi/boot')
 LOCK = Path('/run/gfx1030-xgmi/install.lock')
-PHASES = {'probe-pending', 'baseline', 'installing', 'installed',
-          'trial-pending', 'trial-booted', 'promoting', 'promoted',
+PHASES = {'probe-arming', 'probe-pending', 'baseline', 'installing', 'installed',
+          'trial-arming', 'trial-pending', 'trial-booted', 'promoting', 'promoted',
           'rolling-back', 'rollback-pending', 'rolled-back'}
 
 
@@ -77,6 +77,25 @@ def save(state, directory=STATE_DIR):
     finally:
         if os.path.lexists(name):
             os.unlink(name)
+
+
+def archive(directory=STATE_DIR):
+    """Keep the complete rolled-back journal; never overwrite a prior record."""
+    import uuid
+    state = load(directory)
+    require(state is not None and state['phase'] == 'rolled-back', 'rollback not confirmed')
+    old = directory / 'state.json'
+    record = directory / ('history-' + str(uuid.uuid4()) + '.json')
+    os.link(old, record, follow_symlinks=False)
+    # Make the history link durable before retiring the active journal.
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+        old.unlink()
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return record
 
 
 def boot_id():
