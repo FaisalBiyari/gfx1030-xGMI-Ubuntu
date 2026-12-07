@@ -21,10 +21,11 @@ feature and must be validated on its own. W6900X and independent hives
 remain unqualified on the revised implementation. Full VFIO passthrough
 can qualify; SR-IOV virtual functions cannot use this custom XGMI path.
 
-The existing general kernel verifier still assumes a four-node hive and
-32 GiB aperture by default. Do not use its verdict as qualification for
-standalone, PCIe-only or independent-hive configurations; its hardware-aware
-replacement is a separate release-readiness correction.
+The development hardware verifier uses explicit per-GPU expectations and
+separate expected hive groups. Standalone and PCIe-only configurations
+need no hive; a 32 GiB aperture is not a universal requirement. See
+[hardware qualification](HARDWARE-QUALIFICATION.md) for the schema,
+illustrative profiles and metadata-only verdicts.
 
 ## Development package eligibility
 
@@ -101,28 +102,27 @@ sudo python3 scripts/iommu_policy.py --check-install
 
 ## Health checks
 
+Run read-only discovery, review the evidence against the intended hardware,
+and prepare a local expectation file as described in
+[hardware qualification](HARDWARE-QUALIFICATION.md).
+
 ```bash
-# hive membership: one line per die
-sudo dmesg | grep -E 'XGMI: node .* hive detected'
-
-# window allocation failures: expect 0
-sudo dmesg | grep "bridge window" | grep -c "can't assign"
-
-# framebuffer aperture per AMD GPU: expect size=32G
-for b in $(lspci -Dn -d 1002: | awk '$2~/^03/{print $1}'); do
-  sudo lspci -vvs "$b" | grep -E 'Memory at.*64-bit, prefetchable' | sort | tail -1
-done
-
-# fabric topology (ROCm installed): XGMI links, 1 hop within a hive
-rocm-smi --showtopo
-
-# scripted verdicts
-./scripts/verify-kernel.sh        # VERIFICATION=PASS / FAIL with reasons
-./scripts/verify-p2p.sh           # P2P=PASS / FAIL, per-gate detail (--strict to gate CI)
+sudo ./scripts/verify-kernel.sh
+sudo ./scripts/verify-kernel.sh --expect /path/to/local-expectations.json
+sudo ./scripts/verify-p2p.sh --expect /path/to/local-expectations.json
 ```
 
-Expected benign log on VFIO guests: `ROM [??? ...]: can't assign; bogus
-alignment` (VBIOS ROM disabled via `rombar=0`).
+The kernel verifier returns 0 for a metadata PASS, 1 for FAIL, and 2 for
+INCOMPLETE (including discovery without expectations). The peer verifier
+returns 1 on failed metadata checks or 2 for NOT_TESTED; no numerical
+peer transfer is implemented yet. The historical `--strict` flag is a
+compatibility no-op. No metadata result proves peer DMA, physical
+isolation, workload correctness or eligibility for permanent promotion.
+
+For independently scoped ACS trials, use the reviewed ACS plan and the
+dedicated qualification guide. ROCm topology and accessibility output can
+provide additional diagnostic evidence, but cannot prove that data travels
+directly between GPUs.
 
 ## Native P2PDMA override
 
@@ -136,21 +136,23 @@ and the required physical isolation and data-integrity evidence.
 
 ## GPU peer-to-peer runtime
 
-P2P is decided independently of this kernel's patches by four layers;
-`scripts/verify-p2p.sh` tests all of them and names the failing layer.
+P2P depends on multiple layers beyond the kernel patches. The current
+`scripts/verify-p2p.sh` reports metadata and topology only; actual peer
+transfers and runtime behavior need independent numerical validation.
 
 - Kernel config (`HSA_AMD_P2P`, `PCI_P2PDMA`, …) — Ubuntu generic ships these
   enabled; the verifier confirms rather than assumes.
-- Path topology — GPUs behind a shared switch take the direct path; GPUs on
-  separate root ports depend on host-bridge behavior.
+- Path topology — a shared switch may allow a direct path; actual routing
+  depends on ACS, host bridges, IOMMU mappings and other platform details.
 - BAR and ACS — full-VRAM aperture is required where the peer path needs it.
   Stock ACS is preserved by default. Only dedicated native hosts with
   explicit approved GPU-only switch scopes, AMDGPU ownership and translated
   endpoint IOMMU groups may prepare a read-only ACS trial plan. See
   [ACS qualification](ACS-QUALIFICATION.md). Host isolation must not be
   weakened simply to obtain a positive P2P result.
-- Runtime — `amdgpu.pcie_p2p=Y`, `use_xgmi_p2p=1`, and the ROCm accessibility
-  matrix (`rocm-smi --showtopoaccess`) must show every pair True.
+- Runtime — review driver options and ROCm accessibility for the intended
+  pairs. Accessibility is not evidence of numerical correctness or direct
+  routing, and a partial pair matrix may be legitimate.
 
 **Required launch environment for PCIe-only pairs (RDNA2):**
 
@@ -169,10 +171,12 @@ makes KFD registration fail for the whole machine under ROCm 7.x
 
 ## Kernel management
 
-- Installed packages are `apt-mark hold`-ed; remove holds before upgrading to
-  a newer Ubuntu kernel series.
-- Previous kernels remain installed and bootable. Rollback:
-  `sudo grub-set-default "Advanced options for Ubuntu>Ubuntu, with Linux <old-kernel>"`.
-- `verify-kernel.sh` exit code 0 means: custom ABI running, hive discovered,
-  every AMD display function bound to `amdgpu` with the expected aperture, and
-  no PSP initialization errors.
+- Custom packages are held by the installer. Review the package and boot
+  state before changing holds or removing any kernel.
+- Use the explicit managed rollback workflow in
+  [GRUB qualification](GRUB-QUALIFICATION.md). If managed recovery is
+  unavailable, use the documented recovery console procedure. Do not
+  replace the saved selection with an unverified menu title.
+- A metadata PASS is only one part of the operator-reviewed qualification
+  receipt; preserve the known-good fallback and complete real boot,
+  storage, GPU, isolation and workload qualification before promotion.
