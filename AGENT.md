@@ -92,12 +92,23 @@ addresses, or paths appear here.
 
 ## Known issues and open questions
 
+- Correction 4 (unreleased): native P2PDMA exception defaults off and
+  requires a single explicit `p2pdma_force_host_bridge=1`, exact indexed GPU
+  identities, and independently qualified pair edges. Zero disables it;
+  malformed, duplicate or unresolved policies are rejected. Both endpoints
+  must be eligible same-host-bridge devices successfully bound to AMDGPU.
+  The PCI bus notifier revokes future local grants on unbind/removal or
+  non-AMDGPU ownership; no automatic reauthorization on rebind. No change
+  to ACS/IOMMU, upstream routes, or in-flight DMA mappings. The composed
+  VM/native mock regression suite is `tests/test-p2pdma-vm.py`. Full pinned
+  kernel compile and physical/lifecycle qualification remain pending; see
+  `docs/BARE-P2PDMA-QUALIFICATION.md`. Historical release binaries unchanged.
+
 - Correction 3 (unreleased): guest P2PDMA exception defaults off. Exact
   `p2pdma_vm_pair` entries bind to referenced PCI device objects at late
   init in detected x86 KVM. No guest topology/identity check attests host
   routing, exclusive ownership or DMA isolation. Do not auto-authorize
-  pairs or weaken ACS/IOMMU isolation to make tests pass. The native-only
-  legacy force option awaits Correction 4. Tests: `python3 tests/test-p2pdma-vm.py`.
+  pairs or weaken ACS/IOMMU isolation to make tests pass. The separate native-only pair policy is described in Correction 4. Tests: `python3 tests/test-p2pdma-vm.py`.
   See `docs/VM-P2PDMA-QUALIFICATION.md`; full compile, driver-probe ordering,
   physical numerical transfers and lifecycle qualification remain pending.
   Existing DMA mappings are not revoked by the new pair policy.
