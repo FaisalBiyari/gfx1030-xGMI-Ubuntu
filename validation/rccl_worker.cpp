@@ -20,10 +20,10 @@
 #include <string>
 #include <vector>
 
-#define HIP(call) do { const auto s = (call); if (s != hipSuccess) \
-    throw std::runtime_error(std::string(#call) + ": " + hipGetErrorString(s)); } while (0)
-#define NCCL(call) do { const auto s = (call); if (s != ncclSuccess) \
-    throw std::runtime_error(std::string(#call) + ": " + ncclGetErrorString(s)); } while (0)
+#define HIP(call) do { const auto hip_status_ = (call); if (hip_status_ != hipSuccess) \
+    throw std::runtime_error(std::string(#call) + ": " + hipGetErrorString(hip_status_)); } while (0)
+#define NCCL(call) do { const auto nccl_status_ = (call); if (nccl_status_ != ncclSuccess) \
+    throw std::runtime_error(std::string(#call) + ": " + ncclGetErrorString(nccl_status_)); } while (0)
 
 static unsigned number(const char *s, unsigned lo, unsigned hi) {
     std::string v(s);
@@ -109,7 +109,8 @@ template <typename T> struct Rank {
         const auto k = i-collective::guard;
         return static_cast<T>(static_cast<float>(source ?
             (op=="sharded-gemm" ? collective::partial(rank,k,it,ep) : collective::input(rank,k,it,ep)) :
-            completed ? collective::output(op,rank,ranks,k,n,it,ep) : collective::poison));
+            completed ? collective::output(op,rank,ranks,k,n,it,ep) :
+            (op=="sharded-gemm" ? -32768 : collective::poison)));
     }
     void initialize(const std::string &op, unsigned ranks, std::size_t n, unsigned it, unsigned ep) {
         HIP(hipSetDevice(device));
