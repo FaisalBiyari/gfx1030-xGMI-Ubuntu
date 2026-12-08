@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Compare bounded offline inference evidence against an independently trusted reference."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import sys
+
+import run_p2p as common
+
+HEX = re.compile(r"[0-9a-f]{64}")
+DTYPES = ("float16", "bfloat16", "float32")
+
+
+def digest_json(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                                     allow_nan=False).encode()).hexdigest()
+
+
+def validate_plan(plan):
+    common.require(isinstance(plan, dict) and set(plan) == {
+        "schema", "model_sha256", "versions", "dtype", "prompts", "max_tokens", "repeats",
+        "max_logprob_error", "reference", "candidate"}, "invalid workload plan fields")
+    common.require(type(plan["schema"]) is int and plan["schema"] == 1, "invalid schema")
+    common.require(isinstance(plan["model_sha256"], str) and HEX.fullmatch(plan["model_sha256"]),
+                   "invalid model manifest digest")
+    versions = plan["versions"]
+    common.require(isinstance(versions, dict) and set(versions) == {"vllm", "torch", "hip"} and
+                   all(isinstance(v, str) and 0 < len(v) <= 128 for v in versions.values()), "invalid versions")
+    common.require(plan["dtype"] in DTYPES, "invalid dtype")
+    prompts = plan["prompts"]
+    common.require(isinstance(prompts, list) and 2 <= len(prompts) <= 8 and
+                   all(isinstance(p, list) and 1 <= len(p) <= 2048 and
+                       all(common.integer(t, 0, 2**31-1) for t in p) for p in prompts),
+                   "invalid tokenized prompts")
+    common.require(len({tuple(p) for p in prompts}) == len(prompts), "duplicate prompts")
+    common.require(common.integer(plan["max_tokens"], 8, 64) and
+                   common.integer(plan["repeats"], 2, 4), "invalid generation bounds")
+    tol = plan["max_logprob_error"]
+    common.require(type(tol) in (int, float) and math.isfinite(tol) and 0 <= tol <= 0.1,
+                   "logprob tolerance must be predeclared and bounded")
+    for role in ("reference", "candidate"):
+        p = plan[role]
+        common.require(isinstance(p, dict) and set(p) == {"release", "tp", "eager", "custom_all_reduce"} and
+                       isinstance(p["release"], str) and 0 < len(p["release"]) <= 128 and
+                       common.integer(p["tp"], 1, 16) and type(p["eager"]) is bool and
+                       type(p["custom_all_reduce"]) is bool, "invalid execution profile")
+    ref, cand = plan["reference"], plan["candidate"]
+    common.require(ref["tp"] == 1 and ref["eager"] and not ref["custom_all_reduce"],
+                   "reference must be single-GPU eager without custom all-reduce")
+    release = common.RELEASE.fullmatch(cand["release"])
+    common.require(release and int(release[1]) >= 4345 and cand["tp"] >= 2,
+                   "candidate must be a multi-GPU development kernel profile")
+
+
+def validate_capture(plan, capture, role):
+    profile = plan[role]
+    common.require(isinstance(capture, dict) and set(capture) ==
+                   {"schema", "role", "plan_sha256", "profile", "versions", "model_sha256",
+                    "boot_id", "device_count", "runs"}, "invalid workload capture")
+    common.require(type(capture["schema"]) is int and capture["schema"] == 1 and
+                   capture["role"] == role and capture["plan_sha256"] == digest_json(plan) and
+                   capture["profile"] == profile and capture["versions"] == plan["versions"] and
+                   capture["model_sha256"] == plan["model_sha256"], "capture does not match approved plan")
+    common.require(isinstance(capture["boot_id"], str) and re.fullmatch(
+        r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", capture["boot_id"]), "invalid boot ID")
+    common.require(type(capture["device_count"]) is int and capture["device_count"] == profile["tp"],
+                   "device count does not match approved TP")
+    runs = capture["runs"]
+    common.require(isinstance(runs, list) and len(runs) == plan["repeats"], "incomplete repeat coverage")
+    for run in runs:
+        common.require(isinstance(run, list) and len(run) == len(plan["prompts"]), "incomplete prompt coverage")
+        for actual, prompt in zip(run, plan["prompts"]):
+            common.require(isinstance(actual, dict) and set(actual) == {"prompt_sha256", "tokens", "logprobs"}
+                           and actual["prompt_sha256"] == digest_json(prompt), "unexpected prompt")
+            tokens, probs = actual["tokens"], actual["logprobs"]
+            common.require(isinstance(tokens, list) and isinstance(probs, list) and
+                           len(tokens) == len(probs) == plan["max_tokens"] and
+                           all(common.integer(t, 0, 2**31-1) for t in tokens), "incomplete token evidence")
+            common.require(all(type(x) in (int, float) and math.isfinite(x) and -1e6 <= x <= 0 for x in probs),
+                           "invalid selected-token log probability")
+
+
+def compare(plan, reference, candidate):
+    validate_plan(plan)
+    validate_capture(plan, reference, "reference")
+    validate_capture(plan, candidate, "candidate")
+    peak, checked = 0.0, 0
+    # Compare every repeat from both profiles against the first trusted reference.
+    # Divergent greedy tokens fail; tolerance applies only to identical-token scores.
+    for role, capture in (("reference", reference), ("candidate", candidate)):
+        for i, run in enumerate(capture["runs"]):
+            for j, (expected, actual) in enumerate(zip(reference["runs"][0], run)):
+                common.require(actual["tokens"] == expected["tokens"],
+                               f"{role} repeat {i} prompt {j}: greedy token divergence")
+                for a, b in zip(actual["logprobs"], expected["logprobs"]):
+                    delta = abs(a-b)
+                    common.require(delta <= plan["max_logprob_error"],
+                                   f"{role} repeat {i} prompt {j}: logprob divergence")
+                    peak = max(peak, delta)
+                    checked += 1
+    return dict(status="MATCH", application="UNVERIFIED", routing="UNVERIFIED",
+                compared_tokens=checked, max_abs_logprob_delta=peak,
+                plan_sha256=digest_json(plan), reference_sha256=digest_json(reference),
+                candidate_sha256=digest_json(candidate))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plan", required=True, type=Path)
+    parser.add_argument("--reference", required=True, type=Path)
+    parser.add_argument("--candidate", required=True, type=Path)
+    parser.add_argument("--report", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        result = compare(*(common.read_json(p) for p in (args.plan, args.reference, args.candidate)))
+        common.write_report(args.report, result)
+        print("OFFLINE_OUTPUT_COMPARISON=MATCH; APPLICATION=UNVERIFIED")
+        return 0
+    except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
+        print("OFFLINE_OUTPUT_COMPARISON=FAIL:", exc, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
