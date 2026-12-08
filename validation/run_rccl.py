@@ -103,8 +103,8 @@ def validate_result(result, case):
 
 def environment():
     env = common.environment()
-    # Prevent externally selected config files, plugins, logging files,
-    # or network transports from silently defining the qualification profile.
+    # Reject external RCCL overrides; bootstrap is local loopback only.
+    # System config files still need separate operator review.
     for key in env:
         if key.startswith(("NCCL_", "RCCL_")) and env[key]:
             raise ValueError("unset " + key + " before baseline collective qualification")
@@ -158,7 +158,7 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     report = dict(schema=1, status="FAIL", collectives="NOT_TESTED", routing="UNVERIFIED",
-                  workload="NOT_TESTED", started_unix=time.time())
+                  workload="NOT_TESTED", application="NOT_TESTED", started_unix=time.time())
     try:
         plan = common.read_json(args.plan)
         cases = make_cases(plan)
@@ -191,6 +191,7 @@ def main(argv=None):
     print("RCCL_COLLECTIVES=" + report["collectives"])
     print("ROUTING=" + report["routing"])
     print("WORKLOAD=" + report["workload"])
+    print("APPLICATION=" + report["application"])
     print("VALIDATION=" + report["status"])
     if "error" in report:
         print(report["error"], file=sys.stderr)
