@@ -12,6 +12,9 @@ on:
       - 'examples/p2p-*.json'
       - 'tests/test-p2p-numerical.py'
       - 'tests/p2p-pattern.cpp'
+      - 'examples/rccl-*.json'
+      - 'tests/test-rccl-validation.py'
+      - 'tests/collective-oracle.cpp'
       - 'examples/hardware-*.json'
       - 'scripts/legacy_policy.py'
       - 'scripts/iommu_policy.py'
@@ -51,6 +54,10 @@ jobs:
           python3 tests/test-p2p-numerical.py
           g++ -std=c++17 -Wall -Wextra -Werror tests/p2p-pattern.cpp -o "$RUNNER_TEMP/p2p-pattern"
           "$RUNNER_TEMP/p2p-pattern"
+          python3 -m py_compile validation/run_rccl.py tests/test-rccl-validation.py
+          python3 tests/test-rccl-validation.py
+          g++ -std=c++17 -Wall -Wextra -Werror tests/collective-oracle.cpp -o "$RUNNER_TEMP/collective-oracle"
+          "$RUNNER_TEMP/collective-oracle"
           python3 tests/test-legacy-policy.py
           python3 tests/test-acs-policy.py
           python3 tests/test-iommu-policy.py
