@@ -192,6 +192,13 @@ template <typename T> static void run(const std::vector<Device> &ds, const std::
                 states.emplace_back(ordinals[r],r,collective::send_count(op,n,ranks),
                                     collective::recv_count(op,n,ranks));
                 states.back().comm=comms[r];
+                int observed_count=0, observed_rank=-1, observed_device=-1;
+                NCCL(ncclCommCount(comms[r],&observed_count));
+                NCCL(ncclCommUserRank(comms[r],&observed_rank));
+                NCCL(ncclCommCuDevice(comms[r],&observed_device));
+                if (observed_count!=static_cast<int>(ranks) ||
+                    observed_rank!=static_cast<int>(r) || observed_device!=ordinals[r])
+                    throw std::runtime_error("RCCL communicator rank/device mismatch");
                 states.back().allocate();
             }
             for (unsigned it=0;it<iterations;++it) {
