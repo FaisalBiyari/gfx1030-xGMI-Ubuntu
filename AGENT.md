@@ -6,30 +6,30 @@ addresses, or paths appear here.
 
 ## Release engineering
 
-### Build recipe (as shipped)
+### Development build recipe
 
-- ABI convention: `41NN` where `NN` is the stock Ubuntu ABI (`4144` from
-  `7.0.0-44`); `40NN` was used for v1.0.0. Distinct ABIs make releases
-  co-installable for boot-menu A/B comparison.
-- Source: Ubuntu `linux` 7.0.0-44.44 GA via `apt-source` (proposed pocket
-  excluded), unpacked with `linux_7.0.0.orig.tar.gz` + `linux_7.0.0-44.44.diff.gz`.
-- Custom ABI: `4000 + stock ABI` encoded in `debian/kernel-versions.json` and
-  changelog; binary package set built with
-  `fakeroot debian/rules binary-headers binary-generic binary-perarch`,
-  `DEB_BUILD_OPTIONS=parallel=N` (N capped by memory: `MemTotal/2.5 GiB`, max 16).
-- Rust: Ubuntu `rustc-1.93` package required (kernel `7.0.0-44` source refuses
-  rustc < 1.93); LLVM 21.1.8, clang 21.1.8 verified at script start.
-- Build identity: injected `KBUILD_BUILD_USER="builder"` and
-  `KBUILD_BUILD_HOST="localhost"` into the `kmake` export block in
-  `debian/rules.d/0-common-vars.mk` (after the `KBUILD_BUILD_VERSION` line).
-  Plain environment variables do NOT survive Ubuntu's clean-environment
-  recursive make; the makefile edit does. Without this, `/proc/version`
-  embeds `root@<build-hostname>` — verified both ways.
-- Historical release modules packages were repacked. Correction 8 instead
-  requests `do_linux_main_modules_depends=false` during Ubuntu control
-  generation and build. Refuse unresolved companion dependencies during
-  bundle sealing; never rewrite finished packages. Full pinned-build
-  applicability remains unqualified.
+- Historical ABIs are retained; current development ABI 4345–4999 is
+  explicitly distinct from historical packages. Use the exact bundle
+  names and ABI constraints in `scripts/package_integrity.py`.
+- Source: authenticated Ubuntu linux 7.0.0-44.44 from the 20261125T000000Z
+  archive snapshot, with .dsc, orig tarball and diff SHA-256/size pinned
+  in `build-locks/linux-7.0.0-44.44.json`. Two acquisition/extraction
+  runs verified the exact archive bytes (49030896349, 49031023262).
+- Prepare dependencies outside the builder using the exact source
+  version and a reviewed snapshot environment. Approve the complete
+  installed package inventory separately; no fallback to unversioned
+  linux build-dep, sudo, automatic APT mutation or reused source.
+- Build with explicit ABI and fixed job count, Rust 1.93.1 and LLVM/
+  Clang 21.1.8. Inject neutral build user, host and source-derived
+  timestamp into recursive kernel make commands. Record complete
+  pristine/prepared source inventories, source delta, toolchain and
+  output hashes. Build provenance is not publisher attestation.
+- Correction 8 requests do_linux_main_modules_depends=false during
+  Ubuntu control generation and build. Refuse unresolved companion
+  dependencies during sealing; never rewrite finished packages.
+- See `docs/BUILD-REPRODUCIBILITY.md`. Paired clean-room complete builds,
+  package payload verification and actual boot remain release gates.
+  The historical kernel pin must be reviewed against security updates.
 
 ### Patch provenance
 - `patches/suite/iflb-xgmi-hive.patch` — generated as the exact diff of the
