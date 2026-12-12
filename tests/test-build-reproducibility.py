@@ -3,7 +3,9 @@
 """Host-only regression for exact build inputs and provenance."""
 import copy
 import hashlib
+import importlib.util
 import json
+import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -18,6 +20,10 @@ import package_integrity as k
 
 SNAPSHOT="20261125T000000Z"
 LOCK=ROOT/"build-locks/linux-7.0.0-44.44.json"
+# Reuse the independently exercised synthetic Debian payload fixtures.
+spec=importlib.util.spec_from_file_location("package_fixtures",ROOT/"tests/test-package-integrity.py")
+fixtures=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixtures)
 
 
 class Inputs(unittest.TestCase):
@@ -96,6 +102,14 @@ class Inputs(unittest.TestCase):
 
 
 class Provenance(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixtures.Integrity.setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        fixtures.Integrity.tearDownClass()
+
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -126,8 +140,11 @@ class Provenance(unittest.TestCase):
                             ("SOURCE-DELTA.json",{}),("TOOLCHAIN.json",{})):
             p.write_new(out/fname,value)
         expected=k.bundle_spec("4345")[2]
-        for i,fname in enumerate(expected):
-            (out/fname).write_bytes(b"fixture" if not mutation or i else b"changed")
+        for i,(fname,(pkg,arch)) in enumerate(expected.items()):
+            if mutation and i==0:
+                fixtures.Integrity.make_deb(out/fname,pkg,arch,k.bundle_spec("4345")[1],depends="libc6")
+            else:
+                shutil.copyfile(fixtures.Integrity.good/fname,out/fname)
         (out/"SHA256SUMS").write_text("".join(b.digest(out/fname)+"  "+fname+"\n" for fname in sorted(expected)))
         p.seal(out,b.digest(out/"SOURCE-LOCK.json"),b.digest(out/"DEPENDENCY-LOCK.json"),
                b.digest(out/"SOURCE-TREE-PREPARED.json"),b.digest(out/"SOURCE-DELTA.json"),
@@ -156,7 +173,7 @@ class Provenance(unittest.TestCase):
         (out/"unexpected").write_text("extra")
         with self.assertRaises(ValueError): p.verify(out)
 
-    def test_source_delta_mismatch_rejected(self):
+    def test_invalid_build_parameters_rejected(self):
         out=self.fixture("first")
         record=p.verify(out)
         record["jobs"]=True
