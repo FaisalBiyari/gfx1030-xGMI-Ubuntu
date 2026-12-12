@@ -53,9 +53,8 @@ jobs:
             cat /tmp/dependencies.json
             echo DEPENDENCY_LOCK_END
             sha256sum /tmp/dependencies.json
-            if test -f /repo/build-locks/resolute-amd64-dependencies.json; then
-              cmp /repo/build-locks/resolute-amd64-dependencies.json /tmp/dependencies.json
-            fi
+            cmp /repo/build-locks/resolute-amd64-dependencies.json /tmp/dependencies.json
+            echo REFERENCE_DEPENDENCY_LOCK=MATCH
             useradd -m -s /bin/bash builder
             mkdir -p /work
             cp -a /repo /work/repo
@@ -67,10 +66,19 @@ jobs:
             runuser -u builder -- env SOURCE_BUNDLE=/tmp/source \
               SOURCE_LOCK=/work/repo/build-locks/linux-7.0.0-44.44.json \
               SOURCE_LOCK_SHA256=209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
-              DEPENDENCY_LOCK=/tmp/dependencies.json \
-              DEPENDENCY_LOCK_SHA256="$(sha256sum /tmp/dependencies.json | cut -d" " -f1)" \
+              DEPENDENCY_LOCK=/work/repo/build-locks/resolute-amd64-dependencies.json \
+              DEPENDENCY_LOCK_SHA256=a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576 \
               BUILD_PREPARE_ONLY=1 BUILD_JOBS=8 \
-              bash scripts/build-kernel.sh /work/prepared
-            sha256sum /work/prepared/SOURCE-TREE-PRISTINE.json /work/prepared/SOURCE-TREE-PREPARED.json \
-              /work/prepared/SOURCE-DELTA.json /work/prepared/TOOLCHAIN.json
+              bash scripts/build-kernel.sh /work/prepared-independent
+            sha256sum /work/prepared-independent/SOURCE-TREE-PRISTINE.json /work/prepared-independent/SOURCE-TREE-PREPARED.json \
+              /work/prepared-independent/SOURCE-DELTA.json /work/prepared-independent/TOOLCHAIN.json
+            # Compare a distinct-path clean preparation against observed reference evidence.
+            cd /work/prepared-independent
+            printf "%s\n" \
+              "c4274e95117d8624177568d87a424193008325e603d5563176a150778e43fdb5  SOURCE-TREE-PRISTINE.json" \
+              "2fc22f4f2b9af499bec156ec147504f697f1fe6f26cc6a4f0396253ebebb9706  SOURCE-TREE-PREPARED.json" \
+              "1c244959bf51e505884fa8bd8e1a2a784fa1139eb1650174a52aaa0f0a183bed  SOURCE-DELTA.json" \
+              "dddc6e867282abb17f34108ec7fbcf52a4892e9305dfb23627b35bbb81686813  TOOLCHAIN.json" \
+              | sha256sum -c -
+            echo PAIRED_SOURCE_PREPARATION=MATCH
           '
