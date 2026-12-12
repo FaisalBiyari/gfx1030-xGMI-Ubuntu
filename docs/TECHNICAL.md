@@ -466,3 +466,29 @@ using Ubuntu 26.04 distribution HIP/RCCL 7.1 and Clang 21.1.8.
 Actual installed vLLM execution, GPU collectives, physical routing,
 multi-process workloads and platform qualification remain unverified.
 See [ROCm, RCCL and workload qualification](ROCM-RCCL-WORKLOAD-QUALIFICATION.md).
+
+## 14. Reproducible kernel build and packaging (Correction 14)
+
+The builder consumes an independently approved archive lock and
+complete installed-package inventory. Canonical source bytes are
+pinned to the authenticated 20261125T000000Z Ubuntu archive snapshot,
+linux 7.0.0-44.44; extraction is always fresh. It neither installs
+dependencies nor changes APT configuration. The reviewed checkout,
+patch checksums, exact ABI and toolchain, regenerated Debian control
+and build-dependency checks are mandatory. Build identity and timestamp
+are neutral and source-derived; parallelism is explicit.
+
+Complete file/directory/symlink inventories before and after source
+preparation describe the transformation, including generated packaging
+files. The output preserves the five-package installer checksum format
+and adds full source, dependency, toolchain and artifact provenance.
+The comparator verifies real directory contents and package hashes
+before comparing inputs and output bytes. It cannot establish trusted
+independent provenance or hardware correctness by itself.
+
+See [build reproducibility](BUILD-REPRODUCIBILITY.md). Authenticated
+source download, archive verification and extraction passed. Synthetic
+regressions cover input refusal, dependency drift, source deltas and
+artifact comparison. The full dependency/environment preparation,
+complete compilation and paired clean-room package reproduction must
+be qualified separately before release.
