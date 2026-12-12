@@ -1,0 +1,68 @@
+name: Offline locked build environment qualification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/kernel-locked-environment.yml'
+      - 'scripts/install-locked-build-dependencies.sh'
+permissions:
+  contents: read
+concurrency:
+  group: kernel-locked-environment
+  cancel-in-progress: true
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch and verify approved input bytes
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -m 755 "$RUNNER_TEMP/source-archives"
+          python3 scripts/dependency_archives.py \
+            --dependency-lock build-locks/resolute-amd64-dependencies.json \
+            --dependency-sha256 a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576 \
+            fetch --archive-lock build-locks/resolute-amd64-archives.json \
+            --archive-sha256 748b5be15692b131566cf639ce05a5b2c64f6715baf21976dae8acf7c50e669b \
+            --directory "$RUNNER_TEMP/dependency-archives"
+          chmod 755 "$RUNNER_TEMP/dependency-archives"
+          for f in linux_7.0.0-44.44.dsc linux_7.0.0-44.44.diff.gz linux_7.0.0.orig.tar.gz; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              "https://snapshot.ubuntu.com/ubuntu/20261125T000000Z/pool/main/l/linux/$f" \
+              --output "$RUNNER_TEMP/source-archives/$f"
+          done
+          python3 scripts/build_inputs.py verify-source \
+            --lock build-locks/linux-7.0.0-44.44.json \
+            --sha256 209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
+            --bundle "$RUNNER_TEMP/source-archives"
+      - name: Reinstall exact archives and prepare patched source without networking
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          image=ubuntu:resolute-20261105.1@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+          docker run --rm --network none --security-opt=no-new-privileges \
+            --mount "type=bind,src=$PWD,dst=/repo,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/dependency-archives,dst=/dependency-archives,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/source-archives,dst=/source-archives,readonly" \
+            "$image" bash -ec '
+              bash /repo/scripts/install-locked-build-dependencies.sh --disposable-container
+              useradd -m -s /bin/bash builder
+              mkdir /work
+              cp -a /repo /work/repo
+              chown -R builder:builder /work
+              cd /work/repo
+              runuser -u builder -- env SOURCE_BUNDLE=/source-archives \
+                SOURCE_LOCK=/work/repo/build-locks/linux-7.0.0-44.44.json \
+                SOURCE_LOCK_SHA256=209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
+                DEPENDENCY_LOCK=/work/repo/build-locks/resolute-amd64-dependencies.json \
+                DEPENDENCY_LOCK_SHA256=a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576 \
+                BUILD_PREPARE_ONLY=1 BUILD_JOBS=8 CUSTOM_ABI_NUM=4345 \
+                bash scripts/build-kernel.sh /work/locked-offline-preparation
+              sha256sum /work/locked-offline-preparation/SOURCE-TREE-{PRISTINE,PREPARED}.json \
+                /work/locked-offline-preparation/SOURCE-DELTA.json /work/locked-offline-preparation/TOOLCHAIN.json
+              echo "OFFLINE_PREPARATION=PASS; KERNEL_BUILD=NOT_TESTED"
+            '
