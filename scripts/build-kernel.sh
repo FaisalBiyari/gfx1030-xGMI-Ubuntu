@@ -1,34 +1,21 @@
 #!/usr/bin/env bash
-# =============================================================================
-# gfx1030-xGMI-Ubuntu — pinned from-scratch builder
-# =============================================================================
-# Builds the MacPro2019LocalAI IFLB + PCI-barrier kernel suite against an
-# EXACT, pinned Ubuntu 26.04 kernel source revision. Everything version-
-# sensitive is hardcoded below and verified at runtime: if Ubuntu moves on,
-# this script still reproduces the SAME kernel (or fails loudly).
-#
-# What this kernel suite adds over stock Ubuntu generic:
-#   1. IFLB        — Sienna Cichlid (Navi 21) XGMI hive on the Mac Pro 2019:
-#                    gmc_v10_0 XGMI enablement, gfxhub framebuffer aperture,
-#                    hive node discovery + function-table hook.
-#   2. PCI chain   — 11 upstream bridge-window/resource-allocation fixes
-#                    (full torvalds/linux commit SHAs in patches/pci-series.txt).
-#   3. ALIGN fix   — pbus_size_mem(): pad mandatory composite windows with
-#                    ALIGN(max(r_size, align), align) (N. Britton's analysis
-#                    for commit 3958bf16e2fe, first shipped in Linux 7.0).
-#                    Conservatively pads nested windows; can over-reserve
-#                    MMIO. Physical allocation and boot tests are required.
-#
-# Build host requirements: Ubuntu 26.04 (resolute) amd64, ~50 GiB free disk,
-# sudo (build deps only). Bare-metal, VM, or container all fine. This script
-# ONLY BUILDS .deb packages; it installs nothing and changes nothing except
-# the build workspace. Install only with the current install-debs.sh workflow.
-#
-# Usage:  sudo apt-get update && ./build-kernel.sh [workspace-dir]
-# Output: ./out/*.deb + SHA256SUMS + MANIFEST.txt  (workspace/out)
-# =============================================================================
+# SPDX-License-Identifier: GPL-2.0-only
+# Offline, exact-input development kernel builder. No APT mutation or sudo.
+# See docs/BUILD-REPRODUCIBILITY.md for acquisition, approval and preparation.
 set -Eeuo pipefail
-export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+# Re-execute with an explicit environment allowlist. This is reproducibility
+# hygiene, not a sandbox against an already compromised host.
+if [[ "${BUILD_ENV_CLEAN:-}" != 1 ]]; then
+  exec /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C TZ=UTC BUILD_ENV_CLEAN=1 \
+    SOURCE_BUNDLE="${SOURCE_BUNDLE:-}" SOURCE_LOCK="${SOURCE_LOCK:-}" \
+    SOURCE_LOCK_SHA256="${SOURCE_LOCK_SHA256:-}" DEPENDENCY_LOCK="${DEPENDENCY_LOCK:-}" \
+    DEPENDENCY_LOCK_SHA256="${DEPENDENCY_LOCK_SHA256:-}" CUSTOM_ABI_NUM="${CUSTOM_ABI_NUM:-4345}" \
+    BUILD_JOBS="${BUILD_JOBS:-8}" BUILD_PREPARE_ONLY="${BUILD_PREPARE_ONLY:-0}" \
+    /bin/bash "$0" "$@"
+fi
+export LC_ALL=C TZ=UTC DEBIAN_FRONTEND=noninteractive
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+umask 022
 
 # ---------------------------------------------------------------- pinned ----
 UBUNTU_CODENAME='resolute'                 # refuses silently-codename-drift
@@ -53,7 +40,7 @@ NEW_VERSION="${EXPECTED_SERIES}-${CUSTOM_ABI_NUM}.${_VERSION_TAIL}+${LOCAL_SUFFI
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # repo root = parent of scripts/ if we're in scripts/, else HERE itself
 if [[ "$(basename "$HERE")" == scripts ]]; then ROOT="$(dirname "$HERE")"; else ROOT="$HERE"; fi
-PATCH_DIR_REPO="${PATCH_DIR_REPO:-$ROOT/patches}"
+PATCH_DIR_REPO="$ROOT/patches"
 WORK="${1:-$PWD/build-$KREL}"
 OUT="$WORK/out"
 
@@ -67,93 +54,64 @@ banner(){ printf '\n============================================================
 banner 'PREFLIGHT'
 . /etc/os-release
 [[ "${VERSION_CODENAME:-}" == "$UBUNTU_CODENAME" && "${VERSION_ID:-}" == "26.04" ]] ||
-  die "Ubuntu 26.04 ($UBUNTU_CODENAME) required; found ${PRETTY_NAME:-unknown}. Pinned builder refuses other releases."
+  die "Ubuntu 26.04 ($UBUNTU_CODENAME) required"
 [[ "$(uname -m)" == x86_64 && "$(dpkg --print-architecture)" == amd64 ]] || die 'amd64 required'
-[[ "$(id -u)" != 0 ]] || die 'run as a normal sudo-capable user, not root'
-for t in sudo apt-get dpkg-deb dpkg-parsechangelog fakeroot git curl python3 rsync bc bison flex; do
-  command -v "$t" >/dev/null || die "missing tool: $t"
+[[ "$(id -u)" != 0 ]] || die 'run as an unprivileged build user'
+(( $# <= 1 )) || die 'usage: build-kernel.sh [new-workspace]'
+[[ "${BUILD_JOBS:-}" =~ ^([1-9]|1[0-6])$ ]] || die 'BUILD_JOBS must be 1–16'
+[[ "${BUILD_PREPARE_ONLY:-}" == 0 || "${BUILD_PREPARE_ONLY:-}" == 1 ]] || die 'invalid BUILD_PREPARE_ONLY'
+for t in dpkg-source dpkg-deb dpkg-parsechangelog dpkg-checkbuilddeps fakeroot git python3 rsync bc bison flex sha256sum clang-21; do
+  command -v "$t" >/dev/null || die "missing prepared tool: $t"
+done
+for v in SOURCE_BUNDLE SOURCE_LOCK SOURCE_LOCK_SHA256 DEPENDENCY_LOCK DEPENDENCY_LOCK_SHA256; do
+  [[ -n "${!v:-}" ]] || die "required approved input: $v"
 done
 python3 "$HERE/package_integrity.py" names --abi "$CUSTOM_ABI_NUM" >/dev/null || die 'invalid development ABI'
-mkdir -p "$WORK/out" "$WORK/src"
-[[ -z "$(find "$WORK/out" -mindepth 1 -print -quit)" ]] || die 'output directory not empty; use a fresh workspace'
-[[ -z "$(find "$WORK/src" -maxdepth 2 -name '*.deb' -print -quit)" ]] || die 'stale source package outputs; use a fresh workspace'
-WORK=$(realpath "$WORK"); OUT="$WORK/out"
-[[ "$WORK" != *' '* ]] || die 'workspace path must not contain spaces'
+[[ "$(git -C "$ROOT" rev-parse --show-toplevel)" == "$ROOT" ]] || die 'reviewed Git checkout required'
+[[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ]] || die 'repository must be clean'
+REPO_COMMIT=$(git -C "$ROOT" rev-parse HEAD)
+SOURCE_BUNDLE=$(realpath -s -- "$SOURCE_BUNDLE")
+SOURCE_LOCK=$(realpath -s -- "$SOURCE_LOCK")
+DEPENDENCY_LOCK=$(realpath -s -- "$DEPENDENCY_LOCK")
+WORK=$(realpath -m -- "$WORK"); OUT="$WORK/out"
+[[ "$WORK" =~ ^/[a-zA-Z0-9_./+-]+$ ]] || die 'workspace path must use simple ASCII path characters'
+[[ ! -e "$WORK" && ! -L "$WORK" ]] || die 'workspace must not exist; never reuse source or outputs'
+mkdir -m 700 -- "$WORK" || die 'cannot create fresh private workspace'
+mkdir -- "$OUT" "$WORK/src" "$WORK/input" "$WORK/home" "$WORK/tmp"
+export HOME="$WORK/home" TMPDIR="$WORK/tmp"
 FREE_KIB=$(df -Pk "$WORK" | awk 'NR==2{print $4}')
 [[ -n "${FREE_KIB:-}" && $FREE_KIB -ge $((45*1024*1024)) ]] || die 'need >= 45 GiB free at workspace'
-[[ -s "$PATCH_DIR_REPO/SHA256SUMS" ]] || die "patches/ tree with SHA256SUMS not found next to this script"
+[[ -s "$PATCH_DIR_REPO/SHA256SUMS" ]] || die 'patch manifest missing'
+(cd "$PATCH_DIR_REPO" && sha256sum -c SHA256SUMS) || die 'vendored patch checksum mismatch'
+ok 'reviewed repository and patch checksums verified'
 
-PATCH_DIR_REPO=$(realpath "$PATCH_DIR_REPO")
-# verify vendored patches against checksums
-(cd "$PATCH_DIR_REPO" && sha256sum -c SHA256SUMS) || die 'vendored patch checksum mismatch — do not build'
-ok 'vendored patches verified'
+banner 'EXACT APPROVED INPUTS (offline; no host package changes)'
+python3 "$HERE/build_inputs.py" verify-source --lock "$SOURCE_LOCK" --sha256 "$SOURCE_LOCK_SHA256" --bundle "$SOURCE_BUNDLE"
+python3 "$HERE/build_inputs.py" verify-dependencies --lock "$DEPENDENCY_LOCK" --sha256 "$DEPENDENCY_LOCK_SHA256"
+cp --no-dereference -- "$SOURCE_LOCK" "$WORK/input/SOURCE-LOCK.json"
+cp --no-dereference -- "$DEPENDENCY_LOCK" "$WORK/input/DEPENDENCY-LOCK.json"
+mkdir -- "$WORK/input/source"
+cp --no-dereference -- "$SOURCE_BUNDLE"/* "$WORK/input/source/"
+python3 "$HERE/build_inputs.py" verify-source --lock "$WORK/input/SOURCE-LOCK.json" --sha256 "$SOURCE_LOCK_SHA256" --bundle "$WORK/input/source"
+python3 "$HERE/build_inputs.py" verify-dependencies --lock "$WORK/input/DEPENDENCY-LOCK.json" --sha256 "$DEPENDENCY_LOCK_SHA256"
 
-# --------------------------------------------------------- build deps -------
-banner 'BUILD DEPENDENCIES (official Ubuntu archive only)'
-# deb-src for the pinned pocket (idempotent)
-if ! apt-cache showsrc linux 2>/dev/null | grep -q '^Package: linux$'; then
-  info 'enabling official deb-src repositories'
-  printf '%s\n' \
-    'Types: deb-src' "URIs: https://archive.ubuntu.com/ubuntu/" \
-    "Suites: $UBUNTU_CODENAME $UBUNTU_CODENAME-updates" \
-    'Components: main restricted universe multiverse' \
-    'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' '' \
-    'Types: deb-src' "URIs: https://security.ubuntu.com/ubuntu/" \
-    "Suites: $UBUNTU_CODENAME-security" \
-    'Components: main restricted universe multiverse' \
-    'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
-    | sudo tee /etc/apt/sources.list.d/gfx1030-xgmi-kernel-deb-src.sources >/dev/null
-fi
-sudo apt-get update -qq
-if apt-cache policy | grep -q "$UBUNTU_CODENAME-proposed"; then die 'do-proposed pocket enabled: disable it for a stable LTS build'; fi
-
-sudo apt-get install -y -qq \
-  build-essential fakeroot dpkg-dev devscripts debhelper bc bison flex \
-  libssl-dev libelf-dev libncurses-dev dwarves pahole rsync git curl \
-  ca-certificates patch zstd lz4 cpio kmod pciutils python3 dkms >/dev/null ||
-  die 'core build prerequisites failed'
-sudo apt-get build-dep -y "linux=$PIN_SOURCE_VERSION" >/dev/null ||
-  sudo apt-get build-dep -y linux >/dev/null || die 'Ubuntu linux build dependencies failed'
-sudo apt-get install -y -qq "$PIN_CLANG_PACKAGE" "$PIN_LLVM_DEV_PACKAGE" "$PIN_RUST_PACKAGE" >/dev/null ||
-  die "pinned toolchain packages unavailable ($PIN_CLANG_PACKAGE, $PIN_LLVM_DEV_PACKAGE, $PIN_RUST_PACKAGE)"
-ok 'build dependencies installed (pinned toolchain packages present)'
-
-# ------------------------------------------------------------ source --------
-banner "SOURCE: canonical linux=$PIN_SOURCE_VERSION"
+banner "EXTRACT VERIFIED SOURCE: $PIN_SOURCE_VERSION"
 SRC_PARENT="$WORK/src"
-mkdir -p "$SRC_PARENT"
-SRC="$SRC_PARENT/linux-${PIN_SOURCE_VERSION%.*}-$PIN_SOURCE_VERSION" # conservative guess, re-derived below
-if [[ -d "$SRC_PARENT" ]] && find "$SRC_PARENT" -maxdepth 2 -name debian.master -type d | grep -q .; then
-  SRC=$(dirname "$(find "$SRC_PARENT" -maxdepth 2 -name debian.master -type d | head -1)")
-  info "reusing existing source tree: $SRC"
-else
-  ( cd "$SRC_PARENT" && apt-get source -qq "linux=$PIN_SOURCE_VERSION" ) ||
-    die "pinned source $PIN_SOURCE_VERSION no longer fetchable from the archive.
-     Fallback: clone the Ubuntu kernel git and check out the matching tag:
-       git clone --depth=1 https://github.com/ubuntu/linux --branch Ubuntu-${PIN_SOURCE_VERSION%.*}.44 ubuntu-linux
-     then place it at: $SRC_PARENT/linux-<version>/"
-  SRC=$(dirname "$(find "$SRC_PARENT" -maxdepth 2 -name debian.master -type d | head -1)")
-fi
-[[ -n "${SRC:-}" && -f "$SRC/debian.master/changelog" &&
-   -f "$SRC/drivers/pci/setup-bus.c" &&
+SRC="$SRC_PARENT/linux"
+dpkg-source -x "$WORK/input/source/linux_$PIN_SOURCE_VERSION.dsc" "$SRC" > "$WORK/extract.log" 2>&1 ||
+  { tail -30 "$WORK/extract.log" >&2; die 'exact source extraction failed'; }
+[[ -f "$SRC/debian.master/changelog" && -f "$SRC/drivers/pci/setup-bus.c" &&
    -f "$SRC/drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c" ]] || die 'unexpected Ubuntu source layout'
 cd "$SRC"
 ACTUAL=$(dpkg-parsechangelog -l debian.master/changelog -S Version)
-[[ "$ACTUAL" == "$PIN_SOURCE_VERSION" ]] || die "source version drift: $ACTUAL != $PIN_SOURCE_VERSION"
-ok "source verified: $ACTUAL"
-
-# keep a pristine copy for provenance diffs (safe to delete afterwards)
-if [[ ! -d "$WORK/pristine" ]]; then
-  mkdir -p "$WORK/pristine"
-  for f in drivers/pci/setup-bus.c drivers/pci/setup-res.c drivers/pci/probe.c \
-           kernel/resource.c drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c \
-           drivers/gpu/drm/amd/amdgpu/gfxhub_v2_1.c \
-           drivers/gpu/drm/amd/amdgpu/amdgpu_xgmi.c drivers/pci/p2pdma.c \
-           drivers/gpu/drm/amd/pm/swsmu/smu11/sienna_cichlid_ppt.c \
-           drivers/gpu/drm/amd/pm/swsmu/inc/amdgpu_smu.h; do
-    mkdir -p "$WORK/pristine/$(dirname $f)"; cp "$f" "$WORK/pristine/$f"
-  done
-fi
+[[ "$ACTUAL" == "$PIN_SOURCE_VERSION" ]] || die "source version drift: $ACTUAL"
+SOURCE_DATE_EPOCH=$(dpkg-parsechangelog -l debian.master/changelog -S Timestamp)
+[[ "$SOURCE_DATE_EPOCH" =~ ^[1-9][0-9]+$ ]] || die 'invalid source changelog timestamp'
+export SOURCE_DATE_EPOCH
+export KBUILD_BUILD_TIMESTAMP="$(date -u -d "@$SOURCE_DATE_EPOCH" '+%a %b %d %T UTC %Y')"
+export GIT_CEILING_DIRECTORIES="$SRC_PARENT"
+python3 "$HERE/build_provenance.py" inventory --tree "$SRC" --output "$WORK/SOURCE-TREE-PRISTINE.json"
+ok "source archives and extracted tree recorded: $ACTUAL"
 
 # ------------------------------------------------------------- clean --------
 banner 'CLEAN'
@@ -162,13 +120,9 @@ ok 'source cleaned'
 
 # ------------------------------------------------------------- IFLB ---------
 banner 'IFLB (XGMI hive) — vendored patch'
-if git apply --reverse --check "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" 2>/dev/null; then
-  info 'exact IFLB patch already applied'
-elif git apply --check "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" 2>/dev/null; then
-  git apply "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" || die 'IFLB patch apply failed'
-else
-  die 'IFLB patch neither applies nor reverses cleanly; use a fresh pinned source tree (old or partial IFLB trees are not accepted)'
-fi
+git apply --check "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" ||
+  die 'IFLB patch does not apply to the freshly extracted pinned source'
+git apply "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" || die 'IFLB patch apply failed'
 git apply --reverse --check "$PATCH_DIR_REPO/suite/iflb-xgmi-hive.patch" ||
   die 'IFLB post-apply verification failed'
 ok 'IFLB patch in place'
@@ -286,7 +240,7 @@ RV=$(rustc --version | awk '{print $2}'); RL=$(rustc -vV | awk '$1=="LLVM"&&$2==
 CV=$(clang --version | head -1)
 [[ "$RV" == "$PIN_RUST_VERSION" && "$RL" == "$PIN_RUST_LLVM" ]] ||
   die "toolchain drift: rustc $RV (LLVM $RL) != pinned $PIN_RUST_VERSION (LLVM $PIN_RUST_LLVM)"
-case "$CV" in *'version 21.'*) ;; *) die "clang drift: $CV (pinned: LLVM 21)" ;; esac
+case "$CV" in *'version 21.1.8 '*) ;; *) die "clang drift: $CV (pinned: LLVM 21.1.8)" ;; esac
 info "toolchain locked: rustc $RV (LLVM $RL) | $CV"
 
 # Neutral, reproducible build identity (no originating host leaks in UTS version).
@@ -314,11 +268,19 @@ IDENT_PY
 fi
 grep -q 'KBUILD_BUILD_HOST="localhost"' "$IDENTF" || die 'identity injection failed'
 
-CPUS=$(nproc); MEMK=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
-JOBS=$((MEMK/2621440)); (( JOBS<1 )) && JOBS=1; (( JOBS>CPUS )) && JOBS=$CPUS; (( JOBS>16 )) && JOBS=16
+JOBS="$BUILD_JOBS"
 export DEB_BUILD_OPTIONS="parallel=$JOBS"
 export DEBFULLNAME='gfx1030-xGMI-Ubuntu' DEBEMAIL='build@localhost'
-info "JOBS=$JOBS"
+dpkg-checkbuilddeps -a amd64 debian/control || die 'prepared dependencies do not satisfy regenerated source control'
+python3 "$HERE/build_provenance.py" inventory --tree "$SRC" --output "$WORK/SOURCE-TREE-PREPARED.json"
+python3 "$HERE/build_provenance.py" delta --before "$WORK/SOURCE-TREE-PRISTINE.json" \
+  --after "$WORK/SOURCE-TREE-PREPARED.json" --output "$WORK/SOURCE-DELTA.json"
+python3 "$HERE/build_provenance.py" tools --output "$WORK/TOOLCHAIN.json"
+info "JOBS=$JOBS SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
+if [[ "$BUILD_PREPARE_ONLY" == 1 ]]; then
+  echo 'SOURCE_PREPARATION=PASS; KERNEL_BUILD=NOT_TESTED'
+  exit 0
+fi
 BUILD_LOG="$WORK/build-$KREL.log"
 set +e
 fakeroot debian/rules binary-headers binary-generic binary-perarch do_linux_main_modules_depends=false > "$BUILD_LOG" 2>&1
@@ -345,22 +307,27 @@ done
 # Fail sealing if the pinned packaging ignored that option; never rewrite finished debs.
 cp -- "$WORK/PCI-SERIES.json" "$OUT/PCI-SERIES.json"
 # The sealed bundle validates the IOMMU config in the modules package.
-# provenance diff (suite patch regenerated if working pristine copy exists)
-if [[ -d "$WORK/pristine" ]]; then
-  ( cd "$SRC" && for f in $(cd "$WORK/pristine" && find . -type f); do
-      diff -u "$WORK/pristine/$f" "$f" > /dev/null 2>&1 || diff -u "$WORK/pristine/$f" "$f" \
-        | sed "s|$WORK/pristine/||;s|^+++ .*$|+++ $f|;s|^--- .*$|--- $f|"
-    done ) > "$OUT/all-patches-vs-pristine.diff" || true
-fi
+# Complete before/after tree evidence covers packaging changes, not only patch targets.
+python3 "$HERE/build_inputs.py" verify-dependencies --lock "$WORK/input/DEPENDENCY-LOCK.json" --sha256 "$DEPENDENCY_LOCK_SHA256"
+python3 "$HERE/build_inputs.py" verify-source --lock "$WORK/input/SOURCE-LOCK.json" --sha256 "$SOURCE_LOCK_SHA256" --bundle "$WORK/input/source"
+[[ "$(git -C "$ROOT" rev-parse HEAD)" == "$REPO_COMMIT" && -z "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ]] ||
+  die 'repository changed during build'
+cp -- "$WORK/input/SOURCE-LOCK.json" "$WORK/input/DEPENDENCY-LOCK.json" \
+  "$WORK/SOURCE-TREE-PRISTINE.json" "$WORK/SOURCE-TREE-PREPARED.json" "$WORK/SOURCE-DELTA.json" "$WORK/TOOLCHAIN.json" "$OUT/"
 MANIFEST_RESULT=$(python3 "$HERE/package_integrity.py" seal --abi "$CUSTOM_ABI_NUM" --directory "$OUT") || die 'package bundle validation failed'
 info "$MANIFEST_RESULT"
 {
   echo "kernel=$KREL"; echo "debian_version=$NEW_VERSION"; echo "$MANIFEST_RESULT"
   echo "iommu_policy=validated_in_modules_payload"; echo "linux_main_modules_depends=false"; echo "base_source=$PIN_SOURCE_VERSION"; echo "toolchain=rustc-$RV/llvm-$RL/$CV"
-  echo "built_utc=$(date -u +%FT%TZ)"; echo "host=builder-localhost"
+  echo "source_date_epoch=$SOURCE_DATE_EPOCH"; echo "host=builder-localhost"; echo "repo_commit=$REPO_COMMIT"
   echo "pci_series_manifest_sha256=$(sha256sum "$PATCH_DIR_REPO/pci-series.txt" | cut -d" " -f1)"; echo "pci_series_report=PCI-SERIES.json"; echo "align_fix=yes"; echo "iflb=yes"; echo "v620_powercap_floor=experimental_opt_in_default_off"; echo "p2pdma_vm_guest=explicit_boot_bound_pairs"; echo "p2pdma_bare_force=explicit_native_gpu_pairs"
 } > "$OUT/MANIFEST.txt"
-ok "$found debs + SHA256SUMS + MANIFEST.txt in $OUT"
+python3 "$HERE/build_provenance.py" seal --out "$OUT" --source-lock "$SOURCE_LOCK_SHA256" \
+  --deps-lock "$DEPENDENCY_LOCK_SHA256" --source-tree "$(sha256sum "$WORK/SOURCE-TREE-PREPARED.json" | cut -d" " -f1)" \
+  --source-delta "$(sha256sum "$WORK/SOURCE-DELTA.json" | cut -d" " -f1)" \
+  --toolchain "$(sha256sum "$WORK/TOOLCHAIN.json" | cut -d" " -f1)" \
+  --repo-commit "$REPO_COMMIT" --epoch "$SOURCE_DATE_EPOCH" --jobs "$JOBS"
+ok "$found debs + SHA256SUMS + complete build provenance in $OUT"
 echo; echo "DONE. Install on the same-class machine:"
 echo "  Review the bundle and independently approve the manifest digest before installation."
 echo "  See docs/PACKAGE-QUALIFICATION.md."
