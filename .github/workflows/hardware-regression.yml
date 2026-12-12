@@ -5,6 +5,11 @@ on:
     paths:
       - '.github/workflows/hardware-regression.yml'
       - 'scripts/hardware_verify.py'
+      - 'scripts/build-kernel.sh'
+      - 'scripts/build_inputs.py'
+      - 'scripts/build_provenance.py'
+      - 'build-locks/**'
+      - 'tests/test-build-reproducibility.py'
       - 'scripts/verify-kernel.sh'
       - 'scripts/verify-p2p.sh'
       - 'tests/test-hardware-verify.py'
@@ -48,6 +53,9 @@ jobs:
           git rev-parse HEAD
           git status --porcelain
           git hash-object scripts/hardware_verify.py tests/test-hardware-verify.py examples/hardware-*.json
+          bash -n scripts/build-kernel.sh
+          python3 -m py_compile scripts/build_inputs.py scripts/build_provenance.py tests/test-build-reproducibility.py
+          python3 tests/test-build-reproducibility.py
           bash -n scripts/verify-kernel.sh
           bash -n scripts/verify-p2p.sh
           python3 -m py_compile scripts/hardware_verify.py tests/test-hardware-verify.py
