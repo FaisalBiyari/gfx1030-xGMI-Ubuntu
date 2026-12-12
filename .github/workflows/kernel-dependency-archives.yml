@@ -1,0 +1,65 @@
+name: Kernel dependency archive qualification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/kernel-dependency-archives.yml'
+      - 'scripts/dependency_archives.py'
+      - 'build-locks/resolute-amd64-archives.json'
+      - 'build-locks/resolute-amd64-dependencies.json'
+permissions:
+  contents: read
+concurrency:
+  group: kernel-dependency-archives-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  archives:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resolve signed indices and download exact binary dependency archives
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          image=ubuntu:resolute-20261105.1@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+          docker run --rm --security-opt=no-new-privileges --mount "type=bind,src=$PWD,dst=/repo,readonly" --mount type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/snapshot-ca.pem,readonly "$image" bash -ec '
+            export LC_ALL=C DEBIAN_FRONTEND=noninteractive SSL_CERT_FILE=/snapshot-ca.pem
+            write_source() {
+              printf "%s\n" "Types: deb" "URIs: https://snapshot.ubuntu.com/ubuntu/$1/" \
+                "Suites: resolute resolute-updates resolute-security" "Components: main restricted universe multiverse" \
+                "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" \
+                "Check-Valid-Until: no" > /tmp/snapshot.sources
+            }
+            opts=(-o Dir::Etc::sourcelist=/tmp/snapshot.sources -o Dir::Etc::sourceparts=- -o Acquire::https::CaInfo=/snapshot-ca.pem)
+            write_source 20261125T000000Z
+            apt-get "${opts[@]}" update -qq
+            apt-get "${opts[@]}" install -y --no-install-recommends python3 ca-certificates
+            lock=/repo/build-locks/resolute-amd64-dependencies.json
+            sha=a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576
+            python3 -c "import json; print(\"\\n\".join(sorted({p.split(\":\")[0] for p in json.load(open(\"$lock\"))[\"packages\"]})))" >/tmp/names
+            mapfile -t names < /tmp/names
+            # apt-cache may report a name absent in one snapshot. The strict
+            # resolver requires complete exact-version metadata across both.
+            rc=0
+            apt-cache "${opts[@]}" show "${names[@]}" >/tmp/primary.records || rc=$?
+            test "$rc" = 0 || test "$rc" = 100
+            write_source 20261106T000000Z
+            apt-get "${opts[@]}" update -qq
+            rc=0
+            apt-cache "${opts[@]}" show "${names[@]}" >/tmp/base.records || rc=$?
+            test "$rc" = 0 || test "$rc" = 100
+            python3 /repo/scripts/dependency_archives.py --dependency-lock "$lock" --dependency-sha256 "$sha" \
+              record --index 20261125T000000Z=/tmp/primary.records --index 20261106T000000Z=/tmp/base.records >/tmp/archives.json
+            echo ARCHIVE_LOCK_BEGIN
+            cat /tmp/archives.json
+            echo ARCHIVE_LOCK_END
+            sha256sum /tmp/archives.json
+            if test -f /repo/build-locks/resolute-amd64-archives.json; then
+              cmp /repo/build-locks/resolute-amd64-archives.json /tmp/archives.json
+            fi
+            python3 /repo/scripts/dependency_archives.py --dependency-lock "$lock" --dependency-sha256 "$sha" \
+              fetch --archive-lock /tmp/archives.json --archive-sha256 "$(sha256sum /tmp/archives.json | cut -d" " -f1)" --directory /tmp/verified-archives
+          '
