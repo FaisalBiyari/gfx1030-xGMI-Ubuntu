@@ -7,6 +7,8 @@ on:
       - 'scripts/hardware_verify.py'
       - 'scripts/build-kernel.sh'
       - 'scripts/build_inputs.py'
+      - 'scripts/dependency_archives.py'
+      - 'tests/test-dependency-archives.py'
       - 'scripts/build_provenance.py'
       - 'build-locks/**'
       - 'tests/test-build-reproducibility.py'
@@ -56,6 +58,8 @@ jobs:
           bash -n scripts/build-kernel.sh
           python3 -m py_compile scripts/build_inputs.py scripts/build_provenance.py tests/test-build-reproducibility.py
           python3 tests/test-build-reproducibility.py
+          python3 -m py_compile scripts/dependency_archives.py tests/test-dependency-archives.py
+          python3 tests/test-dependency-archives.py
           bash -n scripts/verify-kernel.sh
           bash -n scripts/verify-p2p.sh
           python3 -m py_compile scripts/hardware_verify.py tests/test-hardware-verify.py
