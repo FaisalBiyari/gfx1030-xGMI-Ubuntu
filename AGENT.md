@@ -33,7 +33,11 @@ addresses, or paths appear here.
   Use read-only archives in the network-isolated disposable container;
   the builder records verified archive evidence when both archive inputs
   are supplied. Without it, outputs are version-locked probes only.
-  Offline install and full-build qualification remain distinct gates;
+  Run 49033920028 successfully installed the exact verified archives in
+  a disconnected container and reproduced the four reference source/
+  delta/toolchain hashes. Archive-bound preparation is now also checked
+  against those fixed reference hashes. Full-build qualification remains
+  a distinct gate;
   paired CI compares both actual sealed five-package bundles with
   the explicit archive-lock requirement. Do not claim package
   reproducibility from matching source preparation alone.
