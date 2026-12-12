@@ -167,6 +167,19 @@ Mixed-architecture GPU inventories can also encounter KFD registration
 problems; the numerical runner deliberately requires all visible AMD
 display GPUs to match an independently reviewed gfx1030 inventory.
 
+## ROCm and RCCL qualification
+
+The development qualification tools are intentionally limited to an
+explicitly reviewed gfx1030 inventory, with no visibility masks or
+architecture overrides. Compile-only CI has built the HIP and RCCL
+workers using Ubuntu 26.04 distribution HIP/RCCL 7.1 and Clang 21.1.8;
+this does not certify other ROCm versions, installed runtime behavior
+or all hardware combinations. Use the independent
+[ROCm, RCCL and workload guide](ROCM-RCCL-WORKLOAD-QUALIFICATION.md)
+for actual collective, sharded computation and offline vLLM
+reference/candidate tests. Physical GPU execution and application
+compatibility on the corrected kernel remain unqualified.
+
 ## Kernel management
 
 - Custom packages are held by the installer. Review the package and boot
