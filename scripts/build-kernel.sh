@@ -10,6 +10,7 @@ if [[ "${BUILD_ENV_CLEAN:-}" != 1 ]]; then
     SOURCE_BUNDLE="${SOURCE_BUNDLE:-}" SOURCE_LOCK="${SOURCE_LOCK:-}" \
     SOURCE_LOCK_SHA256="${SOURCE_LOCK_SHA256:-}" DEPENDENCY_LOCK="${DEPENDENCY_LOCK:-}" \
     DEPENDENCY_LOCK_SHA256="${DEPENDENCY_LOCK_SHA256:-}" CUSTOM_ABI_NUM="${CUSTOM_ABI_NUM:-4345}" \
+    DEPENDENCY_ARCHIVE_BUNDLE="${DEPENDENCY_ARCHIVE_BUNDLE:-}" DEPENDENCY_ARCHIVE_LOCK_SHA256="${DEPENDENCY_ARCHIVE_LOCK_SHA256:-}" \
     BUILD_JOBS="${BUILD_JOBS:-8}" BUILD_PREPARE_ONLY="${BUILD_PREPARE_ONLY:-0}" \
     /bin/bash "$0" "$@"
 fi
@@ -73,6 +74,10 @@ REPO_COMMIT=$(git -C "$ROOT" rev-parse HEAD)
 SOURCE_BUNDLE=$(realpath -s -- "$SOURCE_BUNDLE")
 SOURCE_LOCK=$(realpath -s -- "$SOURCE_LOCK")
 DEPENDENCY_LOCK=$(realpath -s -- "$DEPENDENCY_LOCK")
+if [[ -n "$DEPENDENCY_ARCHIVE_BUNDLE" || -n "$DEPENDENCY_ARCHIVE_LOCK_SHA256" ]]; then
+  [[ -n "$DEPENDENCY_ARCHIVE_BUNDLE" && -n "$DEPENDENCY_ARCHIVE_LOCK_SHA256" ]] || die 'both archive bundle and approved digest required'
+  DEPENDENCY_ARCHIVE_BUNDLE=$(realpath -s -- "$DEPENDENCY_ARCHIVE_BUNDLE")
+fi
 WORK=$(realpath -m -- "$WORK"); OUT="$WORK/out"
 [[ "$WORK" =~ ^/[a-zA-Z0-9_./+-]+$ ]] || die 'workspace path must use simple ASCII path characters'
 [[ ! -e "$WORK" && ! -L "$WORK" ]] || die 'workspace must not exist; never reuse source or outputs'
@@ -96,6 +101,15 @@ cmp -s -- "$WORK/input/SOURCE-LOCK.json" "$ROOT/build-locks/linux-7.0.0-44.44.js
   die 'source lock differs from the reviewed repository pin'
 cmp -s -- "$WORK/input/DEPENDENCY-LOCK.json" "$ROOT/build-locks/resolute-amd64-dependencies.json" ||
   die 'dependency lock differs from the reviewed reference environment'
+if [[ -n "$DEPENDENCY_ARCHIVE_BUNDLE" ]]; then
+  cp --no-dereference -- "$ROOT/build-locks/resolute-amd64-archives.json" "$WORK/input/DEPENDENCY-ARCHIVES.json"
+  python3 "$HERE/dependency_archives.py" --dependency-lock "$WORK/input/DEPENDENCY-LOCK.json" \
+    --dependency-sha256 "$DEPENDENCY_LOCK_SHA256" verify \
+    --archive-lock "$WORK/input/DEPENDENCY-ARCHIVES.json" --archive-sha256 "$DEPENDENCY_ARCHIVE_LOCK_SHA256" \
+    --directory "$DEPENDENCY_ARCHIVE_BUNDLE"
+else
+  info 'binary dependency archives not supplied; version-locked development probe only'
+fi
 mkdir -- "$WORK/input/source"
 cp --no-dereference -- "$SOURCE_BUNDLE"/* "$WORK/input/source/"
 python3 "$HERE/build_inputs.py" verify-source --lock "$WORK/input/SOURCE-LOCK.json" --sha256 "$SOURCE_LOCK_SHA256" --bundle "$WORK/input/source"
@@ -323,6 +337,13 @@ python3 "$HERE/build_inputs.py" verify-dependencies --lock "$WORK/input/DEPENDEN
 python3 "$HERE/build_inputs.py" verify-source --lock "$WORK/input/SOURCE-LOCK.json" --sha256 "$SOURCE_LOCK_SHA256" --bundle "$WORK/input/source"
 [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$REPO_COMMIT" && -z "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ]] ||
   die 'repository changed during build'
+if [[ -n "$DEPENDENCY_ARCHIVE_BUNDLE" ]]; then
+  python3 "$HERE/dependency_archives.py" --dependency-lock "$WORK/input/DEPENDENCY-LOCK.json" \
+    --dependency-sha256 "$DEPENDENCY_LOCK_SHA256" verify \
+    --archive-lock "$WORK/input/DEPENDENCY-ARCHIVES.json" --archive-sha256 "$DEPENDENCY_ARCHIVE_LOCK_SHA256" \
+    --directory "$DEPENDENCY_ARCHIVE_BUNDLE"
+  cp -- "$WORK/input/DEPENDENCY-ARCHIVES.json" "$OUT/"
+fi
 cp -- "$WORK/input/SOURCE-LOCK.json" "$WORK/input/DEPENDENCY-LOCK.json" \
   "$WORK/SOURCE-TREE-PRISTINE.json" "$WORK/SOURCE-TREE-PREPARED.json" "$WORK/SOURCE-DELTA.json" "$WORK/TOOLCHAIN.json" "$OUT/"
 MANIFEST_RESULT=$(python3 "$HERE/package_integrity.py" seal --abi "$CUSTOM_ABI_NUM" --directory "$OUT") || die 'package bundle validation failed'
