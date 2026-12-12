@@ -106,20 +106,21 @@ Use `rollback` to restore the recorded fallback without removing kernels.
 Kernel hooks may still change boot state; on errors, stop and inspect the
 journal and recovery state. See the GRUB guide for the complete procedure.
 
-### Method 2 — reproducible build from source
+### Method 2 — controlled build from pinned source
 
-```bash
-git clone <this repo> && cd gfx1030-xGMI-Ubuntu
-./scripts/build-kernel.sh           # 1-2 h, ~50 GB free, sudo for build deps
-```
+Follow [build reproducibility](docs/BUILD-REPRODUCIBILITY.md) to acquire
+the authenticated Ubuntu 26.04 source archives, separately prepare the
+approved dependency environment, and review both lock digests.
+The builder accepts only a clean reviewed checkout and new workspace.
+It does not run sudo, modify APT sources or install dependencies.
 
-All versions are pinned and verified at runtime: Ubuntu kernel source
-`7.0.0-44.44` (GA pockets only), rustc 1.93.1 (LLVM 21.1.8), clang 21, and the
-exact upstream commit set under `patches/` behind a SHA256 gate. If the Ubuntu
-archive drifts, the script stops and reports what changed. Output debs,
-checksums and a manifest are written to `build-*/out/`; use a fresh
-workspace. Authenticate the resulting manifest digest independently and
-follow the package qualification guide before installation.
+The source lock pins linux 7.0.0-44.44 from the 2026-11-25 archive
+snapshot. Rust 1.93.1, LLVM/Clang 21.1.8, vendored patch checksums
+and the exact installed dependency inventory are validated. The
+five-package bundle is sealed with SHA256SUMS and full source-tree,
+toolchain and artifact provenance. Source preparation and compilation
+are distinct gates; paired complete builds and boot tests remain
+unqualified. Do not install unreviewed development artifacts.
 
 The historical all-in-one filename
 `patches/suite/MacPro2019LocalAI-AllInOne-v07.sh` contains only an inert
@@ -184,6 +185,7 @@ physical routing qualification. No production tuning or permanent boot
 promotion is performed by these tools.
 
 ## Documentation
+- `docs/BUILD-REPRODUCIBILITY.md` — authenticated source/dependency inputs, offline build and paired-output verification
 - `docs/ROCM-RCCL-WORKLOAD-QUALIFICATION.md` — collective, compute and offline inference evidence
 - `docs/NUMERICAL-P2P-QUALIFICATION.md` — HIP build, directed-pair plans, numerical results and engine/routing evidence
 - `docs/HARDWARE-QUALIFICATION.md` — expectation schema, examples, verifier exit codes and physical qualification boundaries
