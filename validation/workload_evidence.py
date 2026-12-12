@@ -67,7 +67,8 @@ def validate_capture(plan, capture, role):
     profile = plan[role]
     common.require(isinstance(capture, dict) and set(capture) ==
                    {"schema", "role", "plan_sha256", "profile", "versions", "model_sha256",
-                    "boot_id", "device_count", "hip_inventory", "worker_sha256", "runs"}, "invalid workload capture")
+                    "boot_id", "device_count", "hip_inventory", "worker_sha256", "runs",
+                    "runtime_environment", "capture_source_sha256"}, "invalid workload capture")
     common.require(type(capture["schema"]) is int and capture["schema"] == 1 and
                    capture["role"] == role and capture["plan_sha256"] == digest_json(plan) and
                    digest_json(capture["profile"]) == digest_json(profile) and capture["versions"] == plan["versions"] and
@@ -81,6 +82,14 @@ def validate_capture(plan, capture, role):
                    capture["hip_inventory"]["runtime"] == profile["hip_runtime"] and
                    capture["hip_inventory"]["driver"] == profile["hip_driver"],
                    "HIP worker or runtime identity differs from plan")
+    common.require(isinstance(capture["capture_source_sha256"], str) and
+                   HEX.fullmatch(capture["capture_source_sha256"]), "invalid capture source digest")
+    env = capture["runtime_environment"]
+    common.require(isinstance(env, dict) and len(env) <= 128 and all(
+        isinstance(k, str) and len(k) <= 128 and isinstance(v, str) and len(v) <= 4096
+        for k, v in env.items()), "invalid runtime environment evidence")
+    common.require(env.get("HF_HUB_OFFLINE") == "1" and env.get("TRANSFORMERS_OFFLINE") == "1" and
+                   env.get("VLLM_WORKER_MULTIPROC_METHOD") == "spawn", "missing baseline environment")
     runs = capture["runs"]
     common.require(isinstance(runs, list) and len(runs) == plan["repeats"], "incomplete repeat coverage")
     for run in runs:
@@ -115,6 +124,9 @@ def compare(plan, reference, candidate):
                     peak = max(peak, delta)
                     checked += 1
     common.require(reference["boot_id"] != candidate["boot_id"], "reference and candidate must use independent boots")
+    common.require(reference["capture_source_sha256"] == candidate["capture_source_sha256"] and
+                   reference["runtime_environment"] == candidate["runtime_environment"],
+                   "reference and candidate capture source or runtime options differ")
     return dict(status="MATCH", application="UNVERIFIED", routing="UNVERIFIED",
                 compared_tokens=checked, max_abs_logprob_delta=peak,
                 plan_sha256=digest_json(plan), reference_sha256=digest_json(reference),
