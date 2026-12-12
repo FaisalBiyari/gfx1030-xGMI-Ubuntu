@@ -1,0 +1,78 @@
+name: Full patched kernel build probe
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/kernel-full-build.yml'
+permissions:
+  contents: read
+concurrency:
+  group: kernel-full-build-probe
+  cancel-in-progress: false
+jobs:
+  build:
+    # Deliberate one-time probe or manually requested rerun; never build
+    # the entire kernel on every source/README change.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[kernel-build-probe]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare exact reference environment
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git rev-parse HEAD
+          image=ubuntu:resolute-20261105.1@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+          docker create --name kernel-reference-env --security-opt=no-new-privileges \
+            --mount "type=bind,src=$PWD,dst=/repo,readonly" \
+            --mount type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/snapshot-ca.pem,readonly \
+            "$image" bash /repo/scripts/prepare-build-container.sh --disposable-container
+          docker start -a kernel-reference-env
+          test "$(docker inspect --format '{{.State.ExitCode}}' kernel-reference-env)" = 0
+          docker commit kernel-reference-env kernel-reference:qualification
+          docker rm kernel-reference-env
+      - name: Compile and seal actual five-package bundle without network
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/kernel-output"
+          docker run --rm --network none --security-opt=no-new-privileges \
+            --mount "type=bind,src=$PWD,dst=/repo,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/kernel-output,dst=/qualification-output" \
+            -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id -g)" \
+            kernel-reference:qualification bash -ec '
+              set -Eeuo pipefail
+              export LC_ALL=C
+              useradd -m -s /bin/bash builder
+              mkdir /work
+              cp -a /repo /work/repo
+              chown -R builder:builder /work
+              df -h /work
+              nproc
+              free -h
+              cd /work/repo
+              runuser -u builder -- env SOURCE_BUNDLE=/tmp/source \
+                SOURCE_LOCK=/work/repo/build-locks/linux-7.0.0-44.44.json \
+                SOURCE_LOCK_SHA256=209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
+                DEPENDENCY_LOCK=/work/repo/build-locks/resolute-amd64-dependencies.json \
+                DEPENDENCY_LOCK_SHA256=a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576 \
+                BUILD_PREPARE_ONLY=0 BUILD_JOBS=4 CUSTOM_ABI_NUM=4345 \
+                bash scripts/build-kernel.sh /work/full-probe
+              python3 scripts/build_provenance.py verify --out /work/full-probe/out
+              cp -a /work/full-probe/out/. /qualification-output/
+              chown -R "$HOST_UID:$HOST_GID" /qualification-output
+              cat /qualification-output/SHA256SUMS
+              sha256sum /qualification-output/BUILD-PROVENANCE.json
+              echo "FULL_KERNEL_BUILD=PASS; BIT_REPRODUCIBILITY=NOT_TESTED; HARDWARE=NOT_TESTED"
+            '
+      - name: Retain private qualification output temporarily
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kernel-build-probe-${{ github.sha }}
+          path: ${{ runner.temp }}/kernel-output/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
