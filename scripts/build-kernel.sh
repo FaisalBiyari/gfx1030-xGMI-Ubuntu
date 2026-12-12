@@ -92,6 +92,10 @@ python3 "$HERE/build_inputs.py" verify-source --lock "$SOURCE_LOCK" --sha256 "$S
 python3 "$HERE/build_inputs.py" verify-dependencies --lock "$DEPENDENCY_LOCK" --sha256 "$DEPENDENCY_LOCK_SHA256"
 cp --no-dereference -- "$SOURCE_LOCK" "$WORK/input/SOURCE-LOCK.json"
 cp --no-dereference -- "$DEPENDENCY_LOCK" "$WORK/input/DEPENDENCY-LOCK.json"
+cmp -s -- "$WORK/input/SOURCE-LOCK.json" "$ROOT/build-locks/linux-7.0.0-44.44.json" ||
+  die 'source lock differs from the reviewed repository pin'
+cmp -s -- "$WORK/input/DEPENDENCY-LOCK.json" "$ROOT/build-locks/resolute-amd64-dependencies.json" ||
+  die 'dependency lock differs from the reviewed reference environment'
 mkdir -- "$WORK/input/source"
 cp --no-dereference -- "$SOURCE_BUNDLE"/* "$WORK/input/source/"
 python3 "$HERE/build_inputs.py" verify-source --lock "$WORK/input/SOURCE-LOCK.json" --sha256 "$SOURCE_LOCK_SHA256" --bundle "$WORK/input/source"
