@@ -140,5 +140,6 @@ and retain actual configuration and logs. Record unavailable hardware
 as NOT TESTED. Actual revised kernel and platform qualification is pending;
 the separate [numerical peer-transfer validator](NUMERICAL-P2P-QUALIFICATION.md)
 (Correction 12) provides an additional data-integrity gate, and
-collective/workload tests belong to Correction 13. Neither metadata nor
+the separate [ROCm, RCCL and workload qualification](ROCM-RCCL-WORKLOAD-QUALIFICATION.md)
+(Correction 13) covers collective data and application output evidence. Neither metadata nor
 numerical PASS substitutes for physical qualification.
