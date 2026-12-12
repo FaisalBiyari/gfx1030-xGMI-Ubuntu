@@ -118,6 +118,7 @@ jobs:
           path: ${{ runner.temp }}/paired-outputs
           merge-multiple: false
       - name: Independently rehash and compare all five actual package archives
+        id: compare-packages
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -132,3 +133,22 @@ jobs:
           python3 scripts/build_provenance.py compare --require-archive-lock \
             "$RUNNER_TEMP/paired-outputs/kernel-pair-a" "$RUNNER_TEMP/paired-outputs/kernel-pair-b"
           echo 'PAIRED_KERNEL_PACKAGES=MATCH; HARDWARE_QUALIFICATION=NOT_TESTED'
+      - name: Diagnose package differences without changing the failed verdict
+        if: failure() && steps.compare-packages.outcome == 'failure'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/diagnose-package-differences.py \
+            "$RUNNER_TEMP/paired-outputs/kernel-pair-a" "$RUNNER_TEMP/paired-outputs/kernel-pair-b" \
+            --report "$RUNNER_TEMP/package-difference-report.json" || {
+              rc=$?
+              test "$rc" = 2
+            }
+      - name: Retain private package difference report
+        if: failure() && steps.compare-packages.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kernel-package-difference-report
+          path: ${{ runner.temp }}/package-difference-report.json
+          retention-days: 3
+          if-no-files-found: ignore
