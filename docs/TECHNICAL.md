@@ -487,8 +487,10 @@ before comparing inputs and output bytes. It cannot establish trusted
 independent provenance or hardware correctness by itself.
 
 See [build reproducibility](BUILD-REPRODUCIBILITY.md). Authenticated
-source download, archive verification and extraction passed. Synthetic
-regressions cover input refusal, dependency drift, source deltas and
-artifact comparison. The full dependency/environment preparation,
-complete compilation and paired clean-room package reproduction must
-be qualified separately before release.
+source download, archive verification and extraction passed. The 412-package
+reference dependency closure and actual patch/control preparation were
+observed in run 49031203563, which emitted SOURCE_PREPARATION=PASS
+before cancellation during cleanup. Synthetic regressions cover input
+refusal, dependency drift, source deltas and artifact comparison.
+Independent locked preparation comparison, complete compilation and
+paired clean-room package reproduction remain distinct gates.
