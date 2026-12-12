@@ -145,6 +145,7 @@ def verify(out):
     inputs.require(all(artifacts[k]["sha256"]==v for k,v in sums.items()), "package manifest mismatch")
     inputs.require(read_inventory(out/"SOURCE-DELTA.json")==delta(read_inventory(out/"SOURCE-TREE-PRISTINE.json"),
                    read_inventory(out/"SOURCE-TREE-PREPARED.json")), "source delta is inconsistent")
+    packages.validate_packages(out,record["abi"])
     return record
 
 
