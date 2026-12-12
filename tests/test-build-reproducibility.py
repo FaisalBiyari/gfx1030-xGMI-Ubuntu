@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Host-only regression for exact build inputs and provenance."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"scripts"))
+import build_inputs as b
+import build_provenance as p
+import package_integrity as k
+
+SNAPSHOT="20261125T000000Z"
+LOCK=ROOT/"build-locks/linux-7.0.0-44.44.json"
+
+
+class Inputs(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        self.bundle=self.root/"source"
+        self.bundle.mkdir()
+        self.files={}
+        for name,data in (("linux_7.0.0-44.44.dsc",b"fixture"),("linux_7.0.0.orig.tar.gz",b"fixture archive")):
+            (self.bundle/name).write_bytes(data)
+            self.files[name]=dict(sha256=hashlib.sha256(data).hexdigest(),size=len(data))
+        self.lock=dict(schema=1,source="linux",version=b.VERSION,snapshot=SNAPSHOT,
+                       directory="pool/main/l/linux",files=self.files)
+
+    def record(self):
+        return "Package: linux\nVersion: "+b.VERSION+"\nDirectory: pool/main/l/linux\nChecksums-Sha256:\n"+\
+            "\n".join(" "+v["sha256"]+" "+str(v["size"])+" "+k for k,v in self.files.items())+"\n"
+
+    def test_checked_in_lock(self):
+        raw=LOCK.read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),"209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2")
+        b.validate_source(json.loads(raw))
+
+    def test_source_record(self):
+        self.assertEqual(b.source_record(self.record(),SNAPSHOT),self.lock)
+        self.assertEqual(b.source_record(self.record()+"\n"+self.record(),SNAPSHOT),self.lock)
+        for raw in (self.record().replace(b.VERSION,"7.0.0-45.45"),
+                    self.record().replace("pool/main/l/linux","pool/untrusted"),
+                    self.record()+ "\n"+self.record().replace(next(iter(self.files.values()))["sha256"],"f"*64)):
+            with self.assertRaises(ValueError): b.source_record(raw,SNAPSHOT)
+
+    def test_exact_bundle(self):
+        b.verify_bundle(self.lock,self.bundle)
+        (self.bundle/"unexpected").write_text("extra")
+        with self.assertRaises(ValueError): b.verify_bundle(self.lock,self.bundle)
+        (self.bundle/"unexpected").unlink()
+        pth=self.bundle/"linux_7.0.0-44.44.dsc"
+        pth.write_bytes(b"changed")
+        with self.assertRaises(ValueError): b.verify_bundle(self.lock,self.bundle)
+
+    def test_symlink(self):
+        target=self.bundle/"linux_7.0.0-44.44.dsc"
+        saved=self.root/"saved"
+        target.rename(saved)
+        target.symlink_to(saved)
+        with self.assertRaises(ValueError): b.verify_bundle(self.lock,self.bundle)
+
+    def test_lock_digest(self):
+        path=self.root/"lock"
+        path.write_bytes(b.canonical(self.lock))
+        self.assertEqual(b.read_lock(path,b.digest(path)),self.lock)
+        with self.assertRaises(ValueError): b.read_lock(path,"f"*64)
+        path.write_text('{"schema":1,"schema":2}')
+        with self.assertRaises(ValueError): b.read_lock(path,b.digest(path))
+
+    def test_bad_source_names(self):
+        for name in ("../linux_7.0.0.orig.tar.gz","linux_7.0.0-45.45.dsc","evil"):
+            lock=copy.deepcopy(self.lock)
+            lock["files"][name]=lock["files"].pop("linux_7.0.0-44.44.dsc")
+            with self.assertRaises(ValueError): b.validate_source(lock)
+
+    def test_dependency_inventory(self):
+        observed={"gcc":"1:15.1","libc6:amd64":"2.43"}
+        with patch.object(b,"installed_packages",return_value=observed):
+            lock=b.dependency_lock()
+            b.verify_dependencies(lock)
+            for pkgs in ({"gcc":"1:15.1"},{"gcc":"1:15.2","libc6:amd64":"2.43"},
+                         dict(observed,extra="1")):
+                with self.assertRaises(ValueError): b.verify_dependencies(dict(lock,packages=pkgs))
+
+    def test_dpkg_partial_state(self):
+        with patch.object(b.subprocess,"check_output",return_value="gcc\t1\tinstalled\nlibc6\t2\thalf-configured\n"):
+            with self.assertRaises(ValueError): b.installed_packages()
+
+
+class Provenance(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+
+    def test_tree_delta_covers_content_mode_and_symlinks(self):
+        tree=self.root/"tree"
+        tree.mkdir()
+        (tree/"file").write_text("before")
+        (tree/"link").symlink_to("file")
+        before=p.inventory(tree)
+        (tree/"file").write_text("after")
+        (tree/"file").chmod(0o700)
+        (tree/"link").unlink()
+        (tree/"new").write_text("new")
+        after=p.inventory(tree)
+        changes=p.delta(before,after)
+        self.assertEqual(set(changes),{"file","link","new"})
+        self.assertIsNone(changes["link"]["after"])
+        self.assertIsNone(changes["new"]["before"])
+        self.assertEqual(changes["file"]["after"]["mode"],0o700)
+
+    def fixture(self,name,mutation=False):
+        out=self.root/name
+        out.mkdir()
+        for fname,value in (("SOURCE-LOCK.json",{}),("DEPENDENCY-LOCK.json",{}),
+                            ("SOURCE-TREE-PRISTINE.json",{}),("SOURCE-TREE-PREPARED.json",{}),
+                            ("SOURCE-DELTA.json",{}),("TOOLCHAIN.json",{})):
+            p.write_new(out/fname,value)
+        expected=k.bundle_spec("4345")[2]
+        for i,fname in enumerate(expected):
+            (out/fname).write_bytes(b"fixture" if not mutation or i else b"changed")
+        (out/"SHA256SUMS").write_text("".join(b.digest(out/fname)+"  "+fname+"\n" for fname in sorted(expected)))
+        p.seal(out,b.digest(out/"SOURCE-LOCK.json"),b.digest(out/"DEPENDENCY-LOCK.json"),
+               b.digest(out/"SOURCE-TREE-PREPARED.json"),b.digest(out/"SOURCE-DELTA.json"),
+               b.digest(out/"TOOLCHAIN.json"),"a"*40,123,8,"4345")
+        return out
+
+    def test_compare_actual_bundles(self):
+        a,b=self.fixture("first"),self.fixture("second")
+        result=p.compare(p.verify(a),p.verify(b))
+        self.assertEqual(result["status"],"MATCH")
+        self.assertEqual(len(result["packages"]),5)
+        self.assertEqual(result["provenance_authenticity"],"UNVERIFIED")
+
+    def test_changed_artifact_rejected(self):
+        out=self.fixture("first")
+        f=next(out.glob("*.deb"))
+        f.write_bytes(b"modified")
+        with self.assertRaises(ValueError): p.verify(out)
+
+    def test_distinct_sealed_bytes_rejected(self):
+        a,b=self.fixture("first"),self.fixture("second",True)
+        with self.assertRaises(ValueError): p.compare(p.verify(a),p.verify(b))
+
+    def test_unexpected_output_rejected(self):
+        out=self.fixture("first")
+        (out/"unexpected").write_text("extra")
+        with self.assertRaises(ValueError): p.verify(out)
+
+    def test_source_delta_mismatch_rejected(self):
+        out=self.fixture("first")
+        record=p.verify(out)
+        record["jobs"]=True
+        (out/"BUILD-PROVENANCE.json").write_bytes(b.canonical(record))
+        with self.assertRaises(ValueError): p.verify(out)
+
+
+if __name__=="__main__":
+    unittest.main(verbosity=2)
