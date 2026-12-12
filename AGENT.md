@@ -35,8 +35,11 @@ addresses, or paths appear here.
   are supplied. Without it, outputs are version-locked probes only.
   Run 49033920028 successfully installed the exact verified archives in
   a disconnected container and reproduced the four reference source/
-  delta/toolchain hashes. Archive-bound preparation is now also checked
-  against those fixed reference hashes. Full-build qualification remains
+  delta/toolchain hashes. Run 49034872172 also passed the shared
+  acquisition and archive-bound preparation path against all four
+  fixed reference hashes. The read-only package difference diagnostic
+  reports member content, metadata and ordering changes on a failed
+  paired comparison without waiving strict byte equality. Full-build qualification remains
   a distinct gate;
   paired CI compares both actual sealed five-package bundles with
   the explicit archive-lock requirement. Do not claim package
