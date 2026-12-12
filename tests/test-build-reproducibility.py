@@ -142,13 +142,16 @@ class Provenance(unittest.TestCase):
         self.assertIsNone(changes["new"]["before"])
         self.assertEqual(changes["file"]["after"]["mode"],0o700)
 
-    def fixture(self,name,mutation=False):
+    def fixture(self,name,mutation=False,archive_lock=False):
         out=self.root/name
         out.mkdir()
         for fname,value in (("SOURCE-LOCK.json",{}),("DEPENDENCY-LOCK.json",{}),
                             ("SOURCE-TREE-PRISTINE.json",{}),("SOURCE-TREE-PREPARED.json",{}),
                             ("SOURCE-DELTA.json",{}),("TOOLCHAIN.json",{})):
             p.write_new(out/fname,value)
+        if archive_lock:
+            shutil.copyfile(ROOT/"build-locks/resolute-amd64-dependencies.json",out/"DEPENDENCY-LOCK.json")
+            shutil.copyfile(ROOT/"build-locks/resolute-amd64-archives.json",out/"DEPENDENCY-ARCHIVES.json")
         expected=k.bundle_spec("4345")[2]
         for i,(fname,(pkg,arch)) in enumerate(expected.items()):
             if mutation and i==0:
@@ -167,6 +170,25 @@ class Provenance(unittest.TestCase):
         self.assertEqual(result["status"],"MATCH")
         self.assertEqual(len(result["packages"]),5)
         self.assertEqual(result["provenance_authenticity"],"UNVERIFIED")
+
+    def test_archive_bound_pair_and_legacy_gate(self):
+        first,second=self.fixture("first",archive_lock=True),self.fixture("second",archive_lock=True)
+        left,right=p.verify(first),p.verify(second)
+        self.assertEqual(p.compare(left,right,require_archive_lock=True)["dependency_archive_lock"],"MATCH")
+        legacy=p.verify(self.fixture("legacy"))
+        with self.assertRaises(ValueError): p.compare(legacy,legacy,require_archive_lock=True)
+        with self.assertRaises(ValueError): p.compare(left,legacy)
+
+    def test_archive_lock_tampering(self):
+        out=self.fixture("archive",archive_lock=True)
+        record=p.verify(out)
+        lock=out/"DEPENDENCY-ARCHIVES.json"
+        obj=json.loads(lock.read_bytes())
+        obj["archives"].pop(next(iter(obj["archives"])))
+        lock.write_bytes(b.canonical(obj))
+        record["artifacts"][lock.name]=dict(size=lock.stat().st_size,sha256=b.digest(lock))
+        (out/"BUILD-PROVENANCE.json").write_bytes(b.canonical(record))
+        with self.assertRaises(ValueError): p.verify(out)
 
     def test_changed_artifact_rejected(self):
         out=self.fixture("first")
