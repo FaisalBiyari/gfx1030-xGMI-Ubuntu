@@ -506,5 +506,10 @@ distinct workspaces and actual package bytes, not merely reported
 hashes. Offline installation and source preparation passed in run 49033920028;
 all four reference source/delta/toolchain hashes matched. The stricter
 archive-bound preparation uses the same acquisition and archive inputs
-as the paired workflow. Full compilation and paired clean-room package
-reproduction remain distinct, unqualified gates.
+as the paired workflow; run 49034872172 passed all four reference hash
+checks. The read-only package difference diagnostic verifies both sealed
+bundles and streams archive members to compare content, metadata and
+ordering. Matching member inventories cannot waive differing archive
+bytes; encoding differences require separate investigation. Full
+compilation and paired clean-room package reproduction remain distinct,
+unqualified gates.
