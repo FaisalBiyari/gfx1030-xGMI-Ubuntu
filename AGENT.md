@@ -19,6 +19,11 @@ addresses, or paths appear here.
   version and a reviewed snapshot environment. Approve the complete
   installed package inventory separately; no fallback to unversioned
   linux build-dep, sudo, automatic APT mutation or reused source.
+  Reference lock: 412 installed packages in
+  `build-locks/resolute-amd64-dependencies.json` (SHA-256
+  a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576).
+  Actual preparation emitted PASS in run 49031203563, superseded during
+  cleanup; independent locked distinct-workspace comparison is pending.
 - Build with explicit ABI and fixed job count, Rust 1.93.1 and LLVM/
   Clang 21.1.8. Inject neutral build user, host and source-derived
   timestamp into recursive kernel make commands. Record complete
