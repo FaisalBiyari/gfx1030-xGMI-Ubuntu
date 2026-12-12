@@ -1,0 +1,109 @@
+name: Paired offline kernel package reproduction
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/kernel-paired-build.yml'
+permissions:
+  contents: read
+concurrency:
+  group: kernel-paired-build
+  cancel-in-progress: false
+jobs:
+  build:
+    # Expensive qualification: an explicit dispatch or marked workflow
+    # commit only, not every source change.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[kernel-paired-build]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [a, b]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch independently verified source and dependency archives
+        run: bash scripts/fetch-locked-build-inputs.sh "$RUNNER_TEMP/locked-inputs"
+      - name: Install and compile in an independent network-isolated environment
+        shell: bash
+        env:
+          BUILD_VARIANT: ${{ matrix.build }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$BUILD_VARIANT" == a || "$BUILD_VARIANT" == b ]]
+          mkdir -m 700 "$RUNNER_TEMP/kernel-output"
+          image=ubuntu:resolute-20261105.1@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+          docker pull "$image"
+          docker run --rm --network none --security-opt=no-new-privileges \
+            --mount "type=bind,src=$PWD,dst=/repo,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/locked-inputs/dependency-archives,dst=/dependency-archives,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/locked-inputs/source-archives,dst=/source-archives,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/kernel-output,dst=/qualification-output" \
+            -e "BUILD_VARIANT=$BUILD_VARIANT" -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id -g)" \
+            "$image" bash -ec '
+              set -Eeuo pipefail
+              export LC_ALL=C
+              bash /repo/scripts/install-locked-build-dependencies.sh --disposable-container
+              useradd -m -s /bin/bash builder
+              mkdir /work
+              cp -a /repo /work/repo
+              chown -R builder:builder /work
+              df -h /work
+              nproc
+              free -h
+              cd /work/repo
+              workspace=/work/paired-$BUILD_VARIANT
+              runuser -u builder -- env SOURCE_BUNDLE=/source-archives \
+                SOURCE_LOCK=/work/repo/build-locks/linux-7.0.0-44.44.json \
+                SOURCE_LOCK_SHA256=209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
+                DEPENDENCY_LOCK=/work/repo/build-locks/resolute-amd64-dependencies.json \
+                DEPENDENCY_LOCK_SHA256=a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576 \
+                DEPENDENCY_ARCHIVE_BUNDLE=/dependency-archives \
+                DEPENDENCY_ARCHIVE_LOCK_SHA256=748b5be15692b131566cf639ce05a5b2c64f6715baf21976dae8acf7c50e669b \
+                BUILD_PREPARE_ONLY=0 BUILD_JOBS=4 CUSTOM_ABI_NUM=4345 \
+                bash scripts/build-kernel.sh "$workspace"
+              python3 scripts/build_provenance.py verify --out "$workspace/out"
+              test -f "$workspace/out/DEPENDENCY-ARCHIVES.json"
+              cp -a "$workspace/out/." /qualification-output/
+              chown -R "$HOST_UID:$HOST_GID" /qualification-output
+              cat /qualification-output/SHA256SUMS
+              sha256sum /qualification-output/BUILD-PROVENANCE.json
+            '
+      - name: Retain complete sealed output for byte comparison
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kernel-pair-${{ matrix.build }}
+          path: ${{ runner.temp }}/kernel-output/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: kernel-pair-*
+          path: ${{ runner.temp }}/paired-outputs
+          merge-multiple: false
+      - name: Independently rehash and compare all five actual package archives
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for variant in a b; do
+            out="$RUNNER_TEMP/paired-outputs/kernel-pair-$variant"
+            cmp build-locks/resolute-amd64-archives.json "$out/DEPENDENCY-ARCHIVES.json"
+            cmp build-locks/resolute-amd64-dependencies.json "$out/DEPENDENCY-LOCK.json"
+            cmp build-locks/linux-7.0.0-44.44.json "$out/SOURCE-LOCK.json"
+            python3 -c "import json,sys; assert json.load(open(sys.argv[1]))['repo_commit']==sys.argv[2]" \
+              "$out/BUILD-PROVENANCE.json" "$(git rev-parse HEAD)"
+          done
+          python3 scripts/build_provenance.py compare --require-archive-lock \
+            "$RUNNER_TEMP/paired-outputs/kernel-pair-a" "$RUNNER_TEMP/paired-outputs/kernel-pair-b"
+          echo 'PAIRED_KERNEL_PACKAGES=MATCH; HARDWARE_QUALIFICATION=NOT_TESTED'
