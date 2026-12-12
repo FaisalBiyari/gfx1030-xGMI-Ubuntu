@@ -18,8 +18,16 @@ cmp <(cut -c67- "$manifest" | sort) <(find /dependency-archives -mindepth 1 -max
 # No remote archive source is configured or accessible. The workflow mounts
 # the verified inputs read-only and runs the container with --network none.
 # Reinstall existing base packages too; do not permit removals or downgrades.
-apt-get -y --no-download --no-install-recommends --no-remove --reinstall \
-  -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- \
+# APT's --no-download can discard the absolute pathname of a local .deb
+# on this release. Use its local-file acquisition path instead, with empty
+# source lists and index directories inside the disconnected container.
+: > /tmp/locked-empty.list
+mkdir /tmp/locked-empty.d /tmp/locked-empty-lists
+mkdir /tmp/locked-empty-lists/partial
+apt-get -y --no-install-recommends --no-remove --reinstall \
+  -o Dir::Etc::sourcelist=/tmp/locked-empty.list \
+  -o Dir::Etc::sourceparts=/tmp/locked-empty.d \
+  -o Dir::State::lists=/tmp/locked-empty-lists \
   install /dependency-archives/*.deb
 python3 /repo/scripts/dependency_archives.py \
   --dependency-lock /repo/build-locks/resolute-amd64-dependencies.json \
