@@ -49,6 +49,16 @@ class Inputs(unittest.TestCase):
         self.assertEqual(hashlib.sha256(raw).hexdigest(),"209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2")
         b.validate_source(json.loads(raw))
 
+    def test_checked_in_dependency_lock(self):
+        raw=(ROOT/"build-locks/resolute-amd64-dependencies.json").read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),"a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576")
+        lock=json.loads(raw)
+        self.assertEqual(len(lock["packages"]),412)
+        self.assertEqual(lock["packages"]["rustc-1.93"],"1.93.1+dfsg-0ubuntu6")
+        self.assertEqual(lock["packages"]["clang-21"],"1:21.1.8-6ubuntu1")
+        with patch.object(b,"installed_packages",return_value=lock["packages"]):
+            b.verify_dependencies(lock)
+
     def test_source_record(self):
         self.assertEqual(b.source_record(self.record(),SNAPSHOT),self.lock)
         self.assertEqual(b.source_record(self.record()+"\n"+self.record(),SNAPSHOT),self.lock)
@@ -172,6 +182,20 @@ class Provenance(unittest.TestCase):
         out=self.fixture("first")
         (out/"unexpected").write_text("extra")
         with self.assertRaises(ValueError): p.verify(out)
+
+    def test_forged_manifest_cannot_bypass_debian_payload_validation(self):
+        out=self.fixture("first")
+        record=p.verify(out)
+        name=next(iter(k.bundle_spec("4345")[2]))
+        (out/name).write_bytes(b"not a Debian archive")
+        record["artifacts"][name]=dict(size=(out/name).stat().st_size,sha256=b.digest(out/name))
+        (out/"SHA256SUMS").write_text("".join(b.digest(out/n)+"  "+n+"\n"
+                                             for n in sorted(k.bundle_spec("4345")[2])))
+        record["artifacts"]["SHA256SUMS"]=dict(size=(out/"SHA256SUMS").stat().st_size,
+                                                 sha256=b.digest(out/"SHA256SUMS"))
+        (out/"BUILD-PROVENANCE.json").write_bytes(b.canonical(record))
+        with self.assertRaises((ValueError,b.subprocess.SubprocessError)):
+            p.verify(out)
 
     def test_invalid_build_parameters_rejected(self):
         out=self.fixture("first")
