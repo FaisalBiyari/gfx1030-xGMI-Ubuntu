@@ -39,7 +39,9 @@ def model_manifest(path, root, approved):
                        "invalid manifest path or digest")
     common.require(evidence.digest_json(manifest) == approved, "model manifest differs from approved digest")
     actual = set()
-    for directory, dirs, names in os.walk(root, followlinks=False):
+    def walk_error(exc):
+        raise exc
+    for directory, dirs, names in os.walk(root, followlinks=False, onerror=walk_error):
         for name in dirs:
             p = Path(directory) / name
             common.require(not p.is_symlink() and stat.S_ISDIR(p.lstat().st_mode),
@@ -140,6 +142,8 @@ def capture(plan, plan_path, role, worker, model, manifest, timeout):
     model_manifest(manifest, model, plan["model_sha256"])
     observed = observe(plan, role, worker, env)
     plan_file_sha = common.digest(plan_path)
+    common.require(evidence.digest_json(common.read_json(plan_path)) == evidence.digest_json(plan),
+                   "plan changed before capture")
     runs = []
     for i in range(plan["repeats"]):
         common.require(common.digest(plan_path) == plan_file_sha and
@@ -156,7 +160,9 @@ def capture(plan, plan_path, role, worker, model, manifest, timeout):
                    observe(plan, role, worker, env) == observed, "final identity drift")
     result = dict(schema=1, role=role, plan_sha256=evidence.digest_json(plan),
                   profile=plan[role], versions=plan["versions"], model_sha256=plan["model_sha256"],
-                  runs=runs, **observed)
+                  runs=runs, runtime_environment={k: v for k, v in env.items()
+                     if k in common.ENV_KEYS or k.startswith(("NCCL_", "RCCL_", "VLLM_", "HF_", "TRANSFORMERS_"))},
+                  capture_source_sha256=common.digest(Path(__file__).resolve()), **observed)
     evidence.validate_capture(plan, result, role)
     return result
 
@@ -200,6 +206,7 @@ def main(argv=None):
                        "explicit idle GPU approval, manifest, worker and new capture required")
         common.require(common.integer(args.timeout_seconds, 30, 1800), "invalid timeout")
         common.require(not os.path.lexists(args.report), "capture already exists")
+        common.require(not args.report.resolve().is_relative_to(model), "capture must be outside model directory")
         worker = args.worker.resolve(strict=True)
         common.require(stat.S_ISREG(worker.stat().st_mode) and os.access(worker, os.X_OK),
                        "HIP inventory worker not executable")
