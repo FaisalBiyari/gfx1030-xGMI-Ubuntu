@@ -36,6 +36,19 @@ def resolve(text,pkgs=PKGS):
 
 
 class Metadata(unittest.TestCase):
+    def test_checked_in_complete_archive_lock_and_bootstrap_manifest(self):
+        dep=ROOT/"build-locks/resolute-amd64-dependencies.json"
+        archive=ROOT/"build-locks/resolute-amd64-archives.json"
+        dep_sha="a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576"
+        archive_sha="748b5be15692b131566cf639ce05a5b2c64f6715baf21976dae8acf7c50e669b"
+        entries=a.validate(b.read_lock(archive,archive_sha),a.dependencies(dep,dep_sha),dep_sha)
+        self.assertEqual(len(entries),412)
+        self.assertEqual(sum(x["size"] for x in entries.values()),600766878)
+        self.assertEqual({x["snapshot"] for x in entries.values()},{PRIMARY})
+        checksums=sorted((Path(e["filename"]).name,e["sha256"]) for e in entries.values())
+        expected="".join(f"{sha}  {name}\n" for name,sha in checksums)
+        self.assertEqual((ROOT/"build-locks/resolute-amd64-archives.SHA256SUMS").read_text(),expected)
+
     def test_exact_version_arch_and_base_snapshot(self):
         found=a.resolve(PKGS,[(PRIMARY,io.StringIO(record()+record(version="1:9.0"))),
                              (BASE,io.StringIO(record("bar","1.0","all")))])
