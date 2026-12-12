@@ -1,6 +1,22 @@
 # Changelog
 
 ## Unreleased
+- Correction 13: add version-bound, explicit rank-group RCCL
+  correctness tests for all-reduce, all-gather, reduce-scatter and
+  broadcast in INT32, FP32, FP16 and BF16, with communicator identity
+  and lifecycle checks, poisoned buffers and an exact CPU oracle.
+  Exercise an independent GPU FP32 sharded GEMM and verify partial
+  and reduced output. Route and application certification remain separate.
+- Add an offline vLLM capture and strict reference/candidate comparator
+  for reviewed local model manifests, software versions, PCI/HIP
+  inventory, worker identity, exposed engine profile, repeated greedy
+  tokens and predeclared logprob tolerance. Refuse missing, altered
+  or inconsistent evidence. MATCH is not application attestation.
+- Add examples and the ROCm/RCCL/workload guide. Host-only run
+  49028823502 passed 149 Python methods and both C++ reference tests;
+  compile-only run 47967654936 linked the gfx1030 HIP and RCCL workers.
+  Real GPU execution, installed vLLM compatibility, physical routing,
+  multi-process workloads and platform qualification remain release gates.
 - Correction 12: add a separate HIP raw peer-memory numerical worker
   and bounded directed-pair runner. Check deterministic changing payloads
   and source/destination guard regions before and after each transfer;
