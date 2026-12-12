@@ -433,3 +433,36 @@ routing, SDMA engine confirmation and workload qualification remain
 unverified. See [numerical P2P qualification](NUMERICAL-P2P-QUALIFICATION.md)
 for the explicit matrix, controls, exit codes and independent evidence
 requirements.
+
+## 13. ROCm, RCCL and workload qualification (Correction 13)
+
+The single-process RCCL worker creates explicit ordered rank groups
+and verifies communicator rank/count/device mapping each epoch.
+It exercises all-reduce, all-gather, reduce-scatter and broadcast
+in INT32, FP32, FP16 and BF16 using bounded integer-valued fingerprints,
+poisoned receive buffers, independent guard regions and an exact CPU
+oracle. It also executes a small FP32 GPU sharded matrix multiplication
+followed by all-reduce and verifies partial and final outputs.
+The supervisor checks exact development ABI, PCI identities, HIP/RCCL
+runtime versions, worker digest, complete result counts, bounded
+process execution and sampled inventory stability. It does not infer
+physical routing, actual engine use or multi-process framework success.
+
+The offline application capture is a separate bounded vLLM workflow.
+It verifies a reviewed manifest covering the complete local model
+directory, requires explicit PCI and HIP inventory and worker digest,
+matches installed version strings and checks exposed engine profile
+settings. Repeated fresh processes capture greedy token IDs and
+selected-token logprobs. The comparator requires an independent
+single-GPU known-good reference, distinct boots, identical approved
+model/plan and runtime settings, and exact token agreement with
+predeclared score tolerance. A comparison MATCH is not signed
+attestation, proof of network isolation or application certification.
+
+Host-only run 49028823502 passed 149 Python methods plus both C++
+reference tests, including mocked vLLM API and model-manifest tests.
+Compile-only run 47967654936 linked the gfx1030 HIP and RCCL workers
+using Ubuntu 26.04 distribution HIP/RCCL 7.1 and Clang 21.1.8.
+Actual installed vLLM execution, GPU collectives, physical routing,
+multi-process workloads and platform qualification remain unverified.
+See [ROCm, RCCL and workload qualification](ROCM-RCCL-WORKLOAD-QUALIFICATION.md).
