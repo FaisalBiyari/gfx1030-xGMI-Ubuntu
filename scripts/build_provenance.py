@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 import build_inputs as inputs
+import package_integrity as packages
 
 
 def inventory(root):
@@ -74,7 +75,7 @@ def tools():
     return result
 
 
-def seal(out, source_lock, deps_lock, source_tree, source_delta, toolchain, repo_commit, epoch, jobs):
+def seal(out, source_lock, deps_lock, source_tree, source_delta, toolchain, repo_commit, epoch, jobs, abi):
     inputs.require(bool(inputs.SHA.fullmatch(source_lock)) and bool(inputs.SHA.fullmatch(deps_lock)),
                    "missing approved input digest")
     inputs.require(len(repo_commit)==40 and all(c in "0123456789abcdef" for c in repo_commit),
@@ -93,19 +94,62 @@ def seal(out, source_lock, deps_lock, source_tree, source_delta, toolchain, repo
         st=p.lstat()
         inputs.require(stat.S_ISREG(st.st_mode), "unexpected build output object")
         artifacts[p.name]=dict(size=st.st_size, sha256=inputs.digest(p))
-    inputs.require("SHA256SUMS" in artifacts and len([x for x in artifacts if x.endswith(".deb")])==5,
-                   "missing sealed package bundle")
-    result=dict(schema=1, repo_commit=repo_commit, source_lock_sha256=source_lock,
+    _, _, expected = packages.bundle_spec(abi)
+    inputs.require("SHA256SUMS" in artifacts and {x for x in artifacts if x.endswith(".deb")}==set(expected),
+                   "missing or extra sealed package")
+    sums=packages.parse_manifest((out/"SHA256SUMS").read_bytes(),expected,artifacts["SHA256SUMS"]["sha256"])
+    inputs.require(all(artifacts[k]["sha256"]==v for k,v in sums.items()), "package manifest mismatch")
+    inputs.require(type(epoch) is int and epoch>0 and type(jobs) is int and 1<=jobs<=16, "invalid build parameters")
+    result=dict(schema=1, abi=abi, repo_commit=repo_commit, source_lock_sha256=source_lock,
                 dependency_lock_sha256=deps_lock, source_date_epoch=epoch,
-                jobs=jobs, prepared_source_tree_sha256=source_tree,
+                jobs=jobs, pristine_source_tree_sha256=artifacts["SOURCE-TREE-PRISTINE.json"]["sha256"],
+                prepared_source_tree_sha256=source_tree,
                 source_delta_sha256=source_delta, toolchain_sha256=toolchain,
                 artifacts=artifacts, reproducibility="NOT_TESTED",
                 hardware_qualification="NOT_TESTED")
     write_new(out/"BUILD-PROVENANCE.json", result)
 
 
+def verify(out):
+    inputs.require(out.is_dir() and not out.is_symlink(), "invalid provenance directory")
+    record_path=out/"BUILD-PROVENANCE.json"
+    inputs.require(stat.S_ISREG(record_path.lstat().st_mode), "nonregular provenance record")
+    record=read_inventory(record_path)
+    fields={"schema","abi","repo_commit","source_lock_sha256","dependency_lock_sha256",
+            "source_date_epoch","jobs","pristine_source_tree_sha256","prepared_source_tree_sha256",
+            "source_delta_sha256","toolchain_sha256","artifacts","reproducibility","hardware_qualification"}
+    inputs.require(set(record)==fields and type(record["schema"]) is int and record["schema"]==1 and
+                   record["reproducibility"]=="NOT_TESTED" and record["hardware_qualification"]=="NOT_TESTED",
+                   "invalid provenance record")
+    inputs.require(type(record["source_date_epoch"]) is int and record["source_date_epoch"]>0 and
+                   type(record["jobs"]) is int and 1<=record["jobs"]<=16 and
+                   isinstance(record["repo_commit"],str) and len(record["repo_commit"])==40 and
+                   all(c in "0123456789abcdef" for c in record["repo_commit"]), "invalid build parameters")
+    _, _, expected=packages.bundle_spec(record["abi"])
+    artifacts=record["artifacts"]
+    inputs.require(isinstance(artifacts,dict) and
+                   set(artifacts)=={p.name for p in out.iterdir()}-{"BUILD-PROVENANCE.json"} and
+                   {k for k in artifacts if k.endswith(".deb")}==set(expected), "provenance artifact set mismatch")
+    for name,entry in artifacts.items():
+        p=out/name
+        st=p.lstat()
+        inputs.require(stat.S_ISREG(st.st_mode) and isinstance(entry,dict) and set(entry)=={"size","sha256"} and
+                       type(entry["size"]) is int and st.st_size==entry["size"] and
+                       inputs.digest(p)==entry["sha256"], "artifact digest mismatch: "+name)
+    for field,name in (("source_lock_sha256","SOURCE-LOCK.json"),("dependency_lock_sha256","DEPENDENCY-LOCK.json"),
+                       ("pristine_source_tree_sha256","SOURCE-TREE-PRISTINE.json"),
+                       ("prepared_source_tree_sha256","SOURCE-TREE-PREPARED.json"),
+                       ("source_delta_sha256","SOURCE-DELTA.json"),("toolchain_sha256","TOOLCHAIN.json")):
+        inputs.require(record[field]==artifacts[name]["sha256"], "provenance input mismatch: "+field)
+    sums=packages.parse_manifest((out/"SHA256SUMS").read_bytes(),expected,artifacts["SHA256SUMS"]["sha256"])
+    inputs.require(all(artifacts[k]["sha256"]==v for k,v in sums.items()), "package manifest mismatch")
+    inputs.require(read_inventory(out/"SOURCE-DELTA.json")==delta(read_inventory(out/"SOURCE-TREE-PRISTINE.json"),
+                   read_inventory(out/"SOURCE-TREE-PREPARED.json")), "source delta is inconsistent")
+    return record
+
+
 def compare(a,b):
-    for key in ("repo_commit","source_lock_sha256","dependency_lock_sha256",
+    for key in ("abi","repo_commit","source_lock_sha256","dependency_lock_sha256","pristine_source_tree_sha256",
                 "source_date_epoch","jobs","prepared_source_tree_sha256",
                 "source_delta_sha256","toolchain_sha256"):
         inputs.require(a[key]==b[key], "build inputs differ: "+key)
@@ -126,15 +170,19 @@ def main():
     q=sub.add_parser("seal");q.add_argument("--out",type=Path,required=True)
     for key in ("source-lock","deps-lock","source-tree","source-delta","toolchain","repo-commit"):
         q.add_argument("--"+key,required=True)
-    q.add_argument("--epoch",type=int,required=True);q.add_argument("--jobs",type=int,required=True)
+    q.add_argument("--epoch",type=int,required=True);q.add_argument("--jobs",type=int,required=True);q.add_argument("--abi",required=True)
+    q=sub.add_parser("verify");q.add_argument("--out",type=Path,required=True)
     q=sub.add_parser("compare");q.add_argument("first",type=Path);q.add_argument("second",type=Path)
     a=p.parse_args()
     try:
         if a.action=="inventory": write_new(a.output,inventory(a.tree))
         elif a.action=="delta": write_new(a.output,delta(read_inventory(a.before),read_inventory(a.after)))
         elif a.action=="tools": write_new(a.output,tools())
-        elif a.action=="seal": seal(a.out,a.source_lock,a.deps_lock,a.source_tree,a.source_delta,a.toolchain,a.repo_commit,a.epoch,a.jobs)
-        else: print(json.dumps(compare(read_inventory(a.first),read_inventory(a.second)),indent=2))
+        elif a.action=="seal": seal(a.out,a.source_lock,a.deps_lock,a.source_tree,a.source_delta,a.toolchain,a.repo_commit,a.epoch,a.jobs,a.abi)
+        elif a.action=="verify": verify(a.out);print("BUILD_PROVENANCE=VERIFIED; AUTHENTICITY=UNVERIFIED")
+        else:
+            inputs.require(a.first.resolve()!=a.second.resolve(), "require two distinct output directories")
+            print(json.dumps(compare(verify(a.first),verify(a.second)),indent=2))
         return 0
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as exc:
         print("BUILD_PROVENANCE_FAILURE:",exc,file=sys.stderr)
