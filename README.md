@@ -169,7 +169,22 @@ explicit host-staged references. A numerical PASS does not prove physical
 DMA routing or actual SDMA engine execution. Real hardware qualification
 remains pending for the corrected development kernel.
 
+## ROCm, RCCL and workload qualification
+
+After hardware and raw peer-memory qualification, use the independent
+[RCCL and workload guide](docs/ROCM-RCCL-WORKLOAD-QUALIFICATION.md).
+The RCCL worker checks four collectives across INT32, FP32, FP16 and
+BF16, communicator lifecycle, rank identity and a sharded FP32 GEMM
+workload. The offline vLLM harness captures repeated token/logprob
+evidence using a reviewed local model and compares a known-good
+single-GPU reference against a multi-GPU candidate. Model integrity,
+versions and PCI/HIP identities are explicit. Host-only tests and
+compile-only success do not establish actual GPU, installed vLLM or
+physical routing qualification. No production tuning or permanent boot
+promotion is performed by these tools.
+
 ## Documentation
+- `docs/ROCM-RCCL-WORKLOAD-QUALIFICATION.md` — collective, compute and offline inference evidence
 - `docs/NUMERICAL-P2P-QUALIFICATION.md` — HIP build, directed-pair plans, numerical results and engine/routing evidence
 - `docs/HARDWARE-QUALIFICATION.md` — expectation schema, examples, verifier exit codes and physical qualification boundaries
 
