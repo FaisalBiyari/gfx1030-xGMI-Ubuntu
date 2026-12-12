@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "model_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "versions": {
+    "vllm": "REPLACE_WITH_APPROVED_VERSION",
+    "torch": "REPLACE_WITH_APPROVED_VERSION",
+    "hip": "REPLACE_WITH_APPROVED_VERSION"
+  },
+  "dtype": "float16",
+  "prompts": [
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      5,
+      6,
+      7,
+      8
+    ]
+  ],
+  "max_tokens": 16,
+  "repeats": 2,
+  "max_logprob_error": 0.02,
+  "reference": {
+    "release": "REPLACE_WITH_KNOWN_GOOD_RELEASE",
+    "tp": 1,
+    "eager": true,
+    "custom_all_reduce": false,
+    "gpus": {
+      "0000:01:00.0": "1002:73ab:106b:0222"
+    },
+    "worker_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "hip_runtime": 1,
+    "hip_driver": 1
+  },
+  "candidate": {
+    "release": "7.0.0-4345-generic",
+    "tp": 2,
+    "eager": true,
+    "custom_all_reduce": false,
+    "gpus": {
+      "0000:01:00.0": "1002:73ab:106b:0222",
+      "0000:02:00.0": "1002:73ab:106b:0222"
+    },
+    "worker_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "hip_runtime": 1,
+    "hip_driver": 1
+  }
+}
