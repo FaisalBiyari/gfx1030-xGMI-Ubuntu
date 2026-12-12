@@ -88,9 +88,10 @@ in run 49031203563, including every patch group, regenerated control,
 pinned toolchain and the complete source inventory/delta. That run
 emitted SOURCE_PREPARATION=PASS before being cancelled during cleanup
 by a superseding run; the overall workflow was not a successful
-completion. The subsequent workflow requires the exact locked
-inventory and compares a distinct-workspace preparation against
-those observed source/tree/toolchain digests.
+completion. Independent run 49031579553 completed successfully:
+the exact 412-package inventory, pristine and prepared source trees,
+complete source delta and toolchain fingerprints all matched across
+distinct workspaces (PAIRED_SOURCE_PREPARATION=MATCH).
 
 From the reviewed repository, record and compare the environment
 before any build:
@@ -108,8 +109,57 @@ make a mismatched environment pass. Exact installed versions are
 necessary but not sufficient to prove package binary authenticity.
 Preserve the base image and signed repository metadata/archive
 acquisition evidence, including the package payload hashes, for release
-provenance. The current checks do not create a fully hermetic build
-environment or verify every installed file. No full build is yet qualified.
+provenance. The current checks do not verify every installed file.
+No full build is yet qualified.
+
+## Approved binary archives and offline preparation
+
+The checked-in [binary archive lock](../build-locks/resolute-amd64-archives.json)
+binds the entire version inventory to exact Debian archive identities,
+sizes and SHA-256 digests. All 412 archives (600,766,878 bytes) were
+resolved using authenticated Ubuntu indices and actually downloaded,
+hashed and checked against Debian control metadata in successful run
+49033328714. The independent re-acquisition at the committed lock,
+run 49033535523, also succeeded. All entries are from the primary
+20261125T000000Z snapshot. Archive lock SHA-256:
+
+    748b5be15692b131566cf639ce05a5b2c64f6715baf21976dae8acf7c50e669b
+
+The [bootstrap checksum manifest](../build-locks/resolute-amd64-archives.SHA256SUMS)
+is derived from the same JSON lock and regression-checked for exact equality.
+Acquire in a new directory on a connected, trusted acquisition host:
+
+~~~bash
+bash scripts/fetch-locked-build-inputs.sh /path/to/new-locked-inputs
+~~~
+
+Use the digest-pinned Ubuntu 26.04 amd64 base image specified by
+[offline qualification](../.github/workflows/kernel-locked-environment.yml).
+Mount the repository at /repo, the verified dependency-archives directory
+at /dependency-archives and the verified source-archives directory at
+/source-archives, all read-only. Run the disposable container with
+Docker --network none and no privileged or GPU device access.
+Inside that container only, as root, run:
+
+~~~bash
+bash /repo/scripts/install-locked-build-dependencies.sh --disposable-container
+~~~
+
+The script checks the exact 412-file set and every SHA-256 before APT.
+It uses only local absolute .deb paths, empty source/index directories,
+and no-removal/no-downgrade defaults, then verifies archive bytes,
+control identities, installed versions and source bytes again. It is
+never a production-host provisioning script. Local-file acquisition
+must not be confused with allowing remote package downloads.
+The initial offline run 49033702252 failed on Ubuntu APT's local-path
+handling under --no-download; the revised script retains network
+isolation and uses APT's local-file acquisition path instead.
+Until the revised environment qualification completes successfully,
+the offline-install path remains unqualified.
+
+A matching installed inventory, archive lock and toolchain fingerprint
+is evidence of the prescribed preparation process, not proof of every
+installed file or signed publisher attestation.
 
 ## Prepare/build
 
@@ -131,10 +181,17 @@ export SOURCE_LOCK="$PWD/build-locks/linux-7.0.0-44.44.json"
 export SOURCE_LOCK_SHA256=209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2
 export DEPENDENCY_LOCK="$PWD/build-locks/resolute-amd64-dependencies.json"
 export DEPENDENCY_LOCK_SHA256=a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576
+export DEPENDENCY_ARCHIVE_BUNDLE=/path/to/new-locked-inputs/dependency-archives
+export DEPENDENCY_ARCHIVE_LOCK_SHA256=748b5be15692b131566cf639ce05a5b2c64f6715baf21976dae8acf7c50e669b
 export CUSTOM_ABI_NUM=4345
 export BUILD_JOBS=8
 BUILD_PREPARE_ONLY=1 bash scripts/build-kernel.sh /path/to/new-preparation
 ~~~
+
+Supply both archive inputs together. The builder verifies the complete
+archive bundle before a build and again before sealing, and records
+DEPENDENCY-ARCHIVES.json. Omitting both is supported only as a
+version-locked development probe, not as archive-bound release evidence.
 
 Use a distinct, nonexistent workspace for the actual build:
 
@@ -168,7 +225,8 @@ package integrity tool and exact ABI/version/architecture gates.
 Never rewrite finished .deb files to make them match. Output also
 includes SOURCE-LOCK.json, DEPENDENCY-LOCK.json, SOURCE-TREE-PRISTINE.json,
 SOURCE-TREE-PREPARED.json, SOURCE-DELTA.json, TOOLCHAIN.json,
-PCI-SERIES.json, MANIFEST.txt and BUILD-PROVENANCE.json. The package
+PCI-SERIES.json, MANIFEST.txt and BUILD-PROVENANCE.json, plus
+DEPENDENCY-ARCHIVES.json when archive inputs are supplied. The package
 SHA256SUMS retains its existing exact five-package format for the
 installer. The separate provenance record hashes every output file
 except itself and records the commit, source and dependency lock
@@ -195,12 +253,15 @@ workspace paths to expose path dependence. Capture complete toolchain,
 source and artifact evidence. Compare the actual output directories:
 
 ~~~bash
-python3 scripts/build_provenance.py compare /path/to/build-a/out /path/to/build-b/out
+python3 scripts/build_provenance.py compare --require-archive-lock \
+  /path/to/build-a/out /path/to/build-b/out
 ~~~
 
 The comparator rehashes all files in each directory, checks the package
 manifest, validates exact five-package metadata and required payloads, and requires equal
-source/dependency/toolchain inputs and identical package bytes.
+source/dependency/toolchain inputs, archive lock evidence and identical
+package bytes. The explicit archive gate refuses legacy probe outputs
+without the binary dependency archive record.
 MATCH describes this pair of outputs only; it does not prove independent
 provenance, signature authenticity or actual GPU execution. Investigate
 differences with diffoscope and inspect embedded timestamps, paths,
@@ -208,8 +269,21 @@ debug/BTF data, compiler flags, module compression and package archive
 ordering. Do not strip or normalize differences after build just to
 report MATCH.
 
-A complete paired build, real package payload validation and boot/hardware
-qualification are outstanding. Standard GitHub-hosted runs currently
-cover source acquisition, synthetic regression and real source
-preparation, not a complete kernel build. Retain exact evidence and
-do not claim bit-for-bit reproducibility until both actual builds pass.
+The [full patched kernel build probe](../.github/workflows/kernel-full-build.yml)
+is explicitly triggered and uses a version-locked environment prepared
+from the authenticated snapshot, then compiles without networking.
+Run 49033507427 has been started; no completed compilation result is
+yet claimed. It is not archive-bound paired qualification.
+
+The [paired offline build workflow](../.github/workflows/kernel-paired-build.yml)
+is separately and explicitly triggered only after the offline environment
+and full build path are qualified. It uses two independent runners,
+different workspace paths, identical job counts, reviewed repository
+commit and read-only verified inputs. It retains both actual sealed
+bundles temporarily (three days) and independently rehashes and compares
+them. Do not run expensive full-build jobs on every commit.
+The paired workflow is implemented but has not yet executed the two
+full builds. Complete compilation, paired package reproduction, actual
+boot and hardware qualification remain outstanding. Retain exact
+evidence and never claim bit-for-bit reproducibility until both actual
+builds and comparison pass.
