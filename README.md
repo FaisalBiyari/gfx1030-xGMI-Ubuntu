@@ -110,17 +110,21 @@ journal and recovery state. See the GRUB guide for the complete procedure.
 
 Follow [build reproducibility](docs/BUILD-REPRODUCIBILITY.md) to acquire
 the authenticated Ubuntu 26.04 source archives, separately prepare the
-approved dependency environment, and review both lock digests.
+approved dependency environment, and review all source, version and
+binary archive lock digests.
 The builder accepts only a clean reviewed checkout and new workspace.
 It does not run sudo, modify APT sources or install dependencies.
 
 The source lock pins linux 7.0.0-44.44 from the 2026-11-25 archive
 snapshot. Rust 1.93.1, LLVM/Clang 21.1.8, vendored patch checksums
-and the exact installed dependency inventory are validated. The
-five-package bundle is sealed with SHA256SUMS and full source-tree,
-toolchain and artifact provenance. Source preparation and compilation
-are distinct gates; paired complete builds and boot tests remain
-unqualified. Do not install unreviewed development artifacts.
+and the exact installed dependency inventory are validated. All 412
+binary dependency archives have been byte- and identity-verified;
+independent prepared-source reproduction has passed. The five-package
+bundle is sealed with SHA256SUMS and full source-tree, toolchain and
+artifact provenance, including archive lock evidence when supplied.
+Offline environment qualification, complete compilation, paired
+package-byte reproduction and boot tests are distinct gates and
+remain unqualified. Do not install unreviewed development artifacts.
 
 The historical all-in-one filename
 `patches/suite/MacPro2019LocalAI-AllInOne-v07.sh` contains only an inert
