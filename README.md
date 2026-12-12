@@ -122,9 +122,9 @@ binary dependency archives have been byte- and identity-verified;
 independent prepared-source reproduction has passed. The five-package
 bundle is sealed with SHA256SUMS and full source-tree, toolchain and
 artifact provenance, including archive lock evidence when supplied.
-Offline environment qualification, complete compilation, paired
-package-byte reproduction and boot tests are distinct gates and
-remain unqualified. Do not install unreviewed development artifacts.
+Offline environment installation and matching prepared-source
+reproduction have passed. Complete compilation, paired package-byte
+reproduction and boot tests remain distinct, unqualified gates. Do not install unreviewed development artifacts.
 
 The historical all-in-one filename
 `patches/suite/MacPro2019LocalAI-AllInOne-v07.sh` contains only an inert
