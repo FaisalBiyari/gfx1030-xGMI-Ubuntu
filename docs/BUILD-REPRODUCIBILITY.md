@@ -160,10 +160,11 @@ the network-isolated preparation emitted OFFLINE_PREPARATION=PASS.
 The pristine/prepared source, transformation delta and toolchain
 hashes also matched the previously observed reference. A nonfatal
 update-alternatives warning about a missing Bash manual page was
-observed; it did not invalidate those checks. The subsequent
-qualification uses the shared bounded acquisition script and explicit
-archive-bound builder inputs, with mandatory reference hash comparison.
-Neither preparation run constitutes full compilation.
+observed; it did not invalidate those checks. Independent run 49034872172 also completed successfully using the
+shared bounded acquisition script, explicit archive-bound builder inputs,
+and mandatory comparison with all four reference hashes.
+OFFLINE_ARCHIVE_BOUND_PREPARATION=MATCH establishes preparation only;
+neither run constitutes full compilation.
 
 A matching installed inventory, archive lock and toolchain fingerprint
 is evidence of the prescribed preparation process, not proof of every
@@ -276,6 +277,28 @@ differences with diffoscope and inspect embedded timestamps, paths,
 debug/BTF data, compiler flags, module compression and package archive
 ordering. Do not strip or normalize differences after build just to
 report MATCH.
+
+Use the read-only package difference diagnostic on two intact sealed
+output directories:
+
+~~~bash
+python3 scripts/diagnose-package-differences.py \
+  /path/to/build-a/out /path/to/build-b/out \
+  --report /path/to/new-package-difference-report.json
+~~~
+
+It verifies both sealed bundles before streaming the control and
+payload tar members, without extracting or executing package scripts.
+The report identifies differing approved inputs, added/removed members,
+content and metadata changes, and ordering differences. Matching
+semantic inventories with different package bytes suggest an encoding,
+compression or archive-header/padding difference; they do not identify
+its exact cause. The report bounds example lists, is created privately
+outside the input bundles, and returns 0 for MATCH, 2 for DIFFERENT or
+1 for invalid evidence. It is diagnostic only; the original strict
+paired qualification remains failed on any byte difference. The paired
+workflow attempts to retain this private report for three days after
+a failed comparison. Review it before public sharing.
 
 The [full patched kernel build probe](../.github/workflows/kernel-full-build.yml)
 is explicitly triggered and uses a version-locked environment prepared
