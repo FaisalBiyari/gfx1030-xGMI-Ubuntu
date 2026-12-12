@@ -44,10 +44,13 @@ def validate_plan(plan):
                    "logprob tolerance must be predeclared and bounded")
     for role in ("reference", "candidate"):
         p = plan[role]
-        common.require(isinstance(p, dict) and set(p) == {"release", "tp", "eager", "custom_all_reduce", "gpus"} and
+        common.require(isinstance(p, dict) and set(p) == {"release", "tp", "eager", "custom_all_reduce", "gpus", "worker_sha256", "hip_runtime", "hip_driver"} and
                        isinstance(p["release"], str) and 0 < len(p["release"]) <= 128 and
                        common.integer(p["tp"], 1, 16) and type(p["eager"]) is bool and
                        type(p["custom_all_reduce"]) is bool, "invalid execution profile")
+        common.require(isinstance(p["worker_sha256"], str) and HEX.fullmatch(p["worker_sha256"]) and
+                       common.integer(p["hip_runtime"], 1, 2**31-1) and
+                       common.integer(p["hip_driver"], 1, 2**31-1), "invalid approved HIP worker or version")
         gpus = p["gpus"]
         common.require(isinstance(gpus, dict) and len(gpus) == p["tp"] and all(
             common.BDF.fullmatch(bdf) and isinstance(identity, str) and common.IDENTITY.fullmatch(identity)
@@ -67,15 +70,17 @@ def validate_capture(plan, capture, role):
                     "boot_id", "device_count", "hip_inventory", "worker_sha256", "runs"}, "invalid workload capture")
     common.require(type(capture["schema"]) is int and capture["schema"] == 1 and
                    capture["role"] == role and capture["plan_sha256"] == digest_json(plan) and
-                   capture["profile"] == profile and capture["versions"] == plan["versions"] and
+                   digest_json(capture["profile"]) == digest_json(profile) and capture["versions"] == plan["versions"] and
                    capture["model_sha256"] == plan["model_sha256"], "capture does not match approved plan")
     common.require(isinstance(capture["boot_id"], str) and re.fullmatch(
         r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", capture["boot_id"]), "invalid boot ID")
     common.require(type(capture["device_count"]) is int and capture["device_count"] == profile["tp"],
                    "device count does not match approved TP")
     common.validate_inventory(capture["hip_inventory"], profile["gpus"])
-    common.require(isinstance(capture["worker_sha256"], str) and HEX.fullmatch(capture["worker_sha256"]),
-                   "missing HIP inventory worker digest")
+    common.require(capture["worker_sha256"] == profile["worker_sha256"] and
+                   capture["hip_inventory"]["runtime"] == profile["hip_runtime"] and
+                   capture["hip_inventory"]["driver"] == profile["hip_driver"],
+                   "HIP worker or runtime identity differs from plan")
     runs = capture["runs"]
     common.require(isinstance(runs, list) and len(runs) == plan["repeats"], "incomplete repeat coverage")
     for run in runs:
@@ -109,6 +114,7 @@ def compare(plan, reference, candidate):
                                    f"{role} repeat {i} prompt {j}: logprob divergence")
                     peak = max(peak, delta)
                     checked += 1
+    common.require(reference["boot_id"] != candidate["boot_id"], "reference and candidate must use independent boots")
     return dict(status="MATCH", application="UNVERIFIED", routing="UNVERIFIED",
                 compared_tokens=checked, max_abs_logprob_delta=peak,
                 plan_sha256=digest_json(plan), reference_sha256=digest_json(reference),
