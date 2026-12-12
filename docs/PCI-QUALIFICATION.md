@@ -29,7 +29,9 @@ Ubuntu source revision must also pass the check below.
 
 ## Pinned Ubuntu source and build
 
-Extract the exact Ubuntu `linux=7.0.0-44.44` source in a fresh workspace.
+Acquire and verify the exact Ubuntu `linux=7.0.0-44.44` source archives
+as described in [build reproducibility](BUILD-REPRODUCIBILITY.md),
+then extract in a fresh workspace.
 From the repository root, substitute the absolute path to that extracted
 source:
 
@@ -37,7 +39,8 @@ source:
 python3 scripts/apply-pci-series.py --check \
   --source /absolute/path/to/pristine-linux-source \
   --patch-dir "$PWD/patches" --report "$PWD/PCI-CHECK.json"
-./scripts/build-kernel.sh "$PWD/build-7.0.0-4345-generic"
+# After preparing the approved inputs per BUILD-REPRODUCIBILITY.md:
+BUILD_PREPARE_ONLY=1 bash scripts/build-kernel.sh /path/to/new-preparation
 ```
 
 Do not reuse a previously modified source tree: later patches can supersede
