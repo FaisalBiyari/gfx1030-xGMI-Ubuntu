@@ -162,7 +162,8 @@ experimental profile; include warm and cold boots and VM lifecycle
 where relevant. Review kernel logs, GPU faults, resets and storage health
 before and after each run. Actual revised kernel build, physical execution,
 routing, isolation and sustained workloads remain release gates.
-RCCL collective and application qualification are handled separately.
+Follow [ROCm, RCCL and workload qualification](ROCM-RCCL-WORKLOAD-QUALIFICATION.md)
+for the independent collective, compute and application gates.
 
 ## Host-only regressions
 
