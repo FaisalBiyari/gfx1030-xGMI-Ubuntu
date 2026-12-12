@@ -4,7 +4,10 @@ Binaries are not tracked in Git. Historical release assets are unchanged
 and are not eligible for the development installer on main.
 
 A development build produces exactly five ABI-consistent .deb packages,
-SHA256SUMS and MANIFEST.txt in its fresh output directory. The installer
+SHA256SUMS, MANIFEST.txt and source/dependency/toolchain/artifact
+provenance in its fresh output directory. See
+[build reproducibility](../docs/BUILD-REPRODUCIBILITY.md) for preparation
+and independent paired-build verification. The installer
 requires a separately approved SHA-256 of the checksum manifest and
 verifies the staged package contents, metadata and payloads before
 installation. A manifest digest is not a publisher signature.
