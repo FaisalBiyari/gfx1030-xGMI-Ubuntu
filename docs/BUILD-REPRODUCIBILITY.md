@@ -77,11 +77,28 @@ symlinked or nonregular objects. Keep source archives immutable and
 retain the authenticated source metadata for provenance. Source-record
 parsing is not a substitute for authenticating the APT indices.
 
-From the reviewed repository, record the environment before any build:
+The checked-in [reference dependency lock](../build-locks/resolute-amd64-dependencies.json)
+contains the 412 installed package versions observed after authenticated
+snapshot preparation. Its SHA-256 is:
+
+    a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576
+
+The dependency inventory and actual source preparation were observed
+in run 49031203563, including every patch group, regenerated control,
+pinned toolchain and the complete source inventory/delta. That run
+emitted SOURCE_PREPARATION=PASS before being cancelled during cleanup
+by a superseding run; the overall workflow was not a successful
+completion. The subsequent workflow requires the exact locked
+inventory and compares a distinct-workspace preparation against
+those observed source/tree/toolchain digests.
+
+From the reviewed repository, record and compare the environment
+before any build:
 
 ~~~bash
 python3 scripts/build_inputs.py dependency-record > /path/to/dependency-lock.json
 sha256sum /path/to/dependency-lock.json
+cmp build-locks/resolute-amd64-dependencies.json /path/to/dependency-lock.json
 ~~~
 
 Review the resulting inventory and approve its digest independently
@@ -99,6 +116,7 @@ environment or verify every installed file. No full build is yet qualified.
 Use a clean, independently reviewed Git checkout (tracked and
 nonignored untracked changes are refused) and a new workspace path.
 Keep the source bundle and approved locks outside the workspace.
+Both supplied lock files must match the checked-in reference bytes.
 The builder must be run as an unprivileged user. It requires already
 prepared dependencies and never calls sudo or APT. It stages verified
 archives, extracts a fresh source tree, checks the base changelog,
@@ -111,8 +129,8 @@ is accepted.
 export SOURCE_BUNDLE=/path/to/new-source-bundle
 export SOURCE_LOCK="$PWD/build-locks/linux-7.0.0-44.44.json"
 export SOURCE_LOCK_SHA256=209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2
-export DEPENDENCY_LOCK=/path/to/dependency-lock.json
-export DEPENDENCY_LOCK_SHA256=REPLACE_WITH_INDEPENDENTLY_APPROVED_DIGEST
+export DEPENDENCY_LOCK="$PWD/build-locks/resolute-amd64-dependencies.json"
+export DEPENDENCY_LOCK_SHA256=a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576
 export CUSTOM_ABI_NUM=4345
 export BUILD_JOBS=8
 BUILD_PREPARE_ONLY=1 bash scripts/build-kernel.sh /path/to/new-preparation
@@ -181,7 +199,7 @@ python3 scripts/build_provenance.py compare /path/to/build-a/out /path/to/build-
 ~~~
 
 The comparator rehashes all files in each directory, checks the package
-manifest, validates exact five-package identity and requires equal
+manifest, validates exact five-package metadata and required payloads, and requires equal
 source/dependency/toolchain inputs and identical package bytes.
 MATCH describes this pair of outputs only; it does not prove independent
 provenance, signature authenticity or actual GPU execution. Investigate
@@ -192,6 +210,6 @@ report MATCH.
 
 A complete paired build, real package payload validation and boot/hardware
 qualification are outstanding. Standard GitHub-hosted runs currently
-cover source acquisition, synthetic regression and attempted source
+cover source acquisition, synthetic regression and real source
 preparation, not a complete kernel build. Retain exact evidence and
 do not claim bit-for-bit reproducibility until both actual builds pass.
