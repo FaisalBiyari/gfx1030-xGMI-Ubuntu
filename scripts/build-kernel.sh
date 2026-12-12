@@ -333,7 +333,8 @@ python3 "$HERE/build_provenance.py" seal --out "$OUT" --source-lock "$SOURCE_LOC
   --deps-lock "$DEPENDENCY_LOCK_SHA256" --source-tree "$(sha256sum "$WORK/SOURCE-TREE-PREPARED.json" | cut -d" " -f1)" \
   --source-delta "$(sha256sum "$WORK/SOURCE-DELTA.json" | cut -d" " -f1)" \
   --toolchain "$(sha256sum "$WORK/TOOLCHAIN.json" | cut -d" " -f1)" \
-  --repo-commit "$REPO_COMMIT" --epoch "$SOURCE_DATE_EPOCH" --jobs "$JOBS"
+  --repo-commit "$REPO_COMMIT" --epoch "$SOURCE_DATE_EPOCH" --jobs "$JOBS" --abi "$CUSTOM_ABI_NUM"
+python3 "$HERE/build_provenance.py" verify --out "$OUT"
 ok "$found debs + SHA256SUMS + complete build provenance in $OUT"
 echo; echo "DONE. Install on the same-class machine:"
 echo "  Review the bundle and independently approve the manifest digest before installation."
