@@ -24,6 +24,9 @@ LOCK=ROOT/"build-locks/linux-7.0.0-44.44.json"
 spec=importlib.util.spec_from_file_location("package_fixtures",ROOT/"tests/test-package-integrity.py")
 fixtures=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixtures)
+diagnostic_spec=importlib.util.spec_from_file_location("package_diagnostic",ROOT/"scripts/diagnose-package-differences.py")
+diagnostic=importlib.util.module_from_spec(diagnostic_spec)
+diagnostic_spec.loader.exec_module(diagnostic)
 
 
 class Inputs(unittest.TestCase):
@@ -189,6 +192,47 @@ class Provenance(unittest.TestCase):
         record["artifacts"][lock.name]=dict(size=lock.stat().st_size,sha256=b.digest(lock))
         (out/"BUILD-PROVENANCE.json").write_bytes(b.canonical(record))
         with self.assertRaises(ValueError): p.verify(out)
+
+    def test_diagnostic_actual_matching_packages(self):
+        first,second=self.fixture("first"),self.fixture("second")
+        report=diagnostic.diagnose(first,second)
+        self.assertEqual(report["status"],"MATCH")
+        self.assertEqual(report["package_differences"],{})
+        self.assertEqual(report["qualification"],"NOT_ESTABLISHED_BY_DIAGNOSTIC")
+
+    def test_diagnostic_actual_changed_control_archive(self):
+        first,second=self.fixture("first"),self.fixture("second",mutation=True)
+        report=diagnostic.diagnose(first,second)
+        self.assertEqual(report["status"],"DIFFERENT")
+        self.assertEqual(len(report["package_differences"]),1)
+        change=next(iter(report["package_differences"].values()))
+        self.assertIn("control",change["control"]["content_examples"])
+        self.assertFalse(change["archive_encoding_difference_possible"])
+        self.assertEqual(report["input_differences"],[])
+        # The diagnostic neither rewrites packages nor creates new manifests.
+        p.verify(first)
+        p.verify(second)
+
+    def test_diagnostic_classifies_content_metadata_and_order(self):
+        a={"one":{"sha256":"a","mode":420},"two":{"sha256":"b","mode":420},"gone":{}}
+        b={"one":{"sha256":"a","mode":448},"two":{"sha256":"c","mode":420},"new":{}}
+        change=diagnostic.compare_members((a,list(a)),(b,list(reversed(b))))
+        self.assertEqual(change["metadata_examples"],["one"])
+        self.assertEqual(change["content_examples"],["two"])
+        self.assertEqual(change["removed_examples"],["gone"])
+        self.assertEqual(change["added_examples"],["new"])
+        self.assertFalse(change["order_matches"])
+
+    def test_diagnostic_refuses_corrupted_bundle(self):
+        first,second=self.fixture("first"),self.fixture("second")
+        next(second.glob("*.deb")).write_bytes(b"not an archive")
+        with self.assertRaises(ValueError): diagnostic.diagnose(first,second)
+
+    def test_diagnostic_bounds_examples(self):
+        a={str(i):{} for i in range(101)}
+        change=diagnostic.compare_members((a,list(a)),({},[]))
+        self.assertEqual(change["removed_count"],101)
+        self.assertEqual(len(change["removed_examples"]),100)
 
     def test_changed_artifact_rejected(self):
         out=self.fixture("first")
