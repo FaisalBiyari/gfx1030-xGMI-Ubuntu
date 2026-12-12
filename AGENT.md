@@ -95,9 +95,25 @@ addresses, or paths appear here.
 5. Use the separate HIP worker and directed-pair runner documented in
    `docs/NUMERICAL-P2P-QUALIFICATION.md` for actual peer-memory validation.
    Numerical PASS is distinct from observed SDMA/physical routing;
-   collective/workload validation belongs to Correction 13.
+   use `docs/ROCM-RCCL-WORKLOAD-QUALIFICATION.md` for the separate
+   collective, compute and application evidence gates.
 
 ## Known issues and open questions
+
+- Correction 13 (unreleased): single-process RCCL collective worker
+  exercises all-reduce/all-gather/reduce-scatter/broadcast in INT32,
+  FP32, FP16 and BF16, communicator identity/lifecycle and an FP32
+  sharded GEMM. Explicit version-bound rank-group supervisor and
+  independent offline vLLM capture/comparator require reviewed
+  model, software and GPU identity, exact greedy token agreement and
+  predeclared logprob tolerance. Host-only run 49028823502 passed
+  149 Python methods plus two C++ reference tests. Compile-only run
+  47967654936 built both gfx1030 workers with distribution HIP/RCCL 7.1
+  and Clang 21.1.8. Actual GPU transfers/collectives, real installed
+  vLLM compatibility, multi-process production workloads and physical
+  routing/isolation remain unqualified. Offline settings are not a
+  sandbox; use a network-isolated reviewed test environment. See
+  `docs/ROCM-RCCL-WORKLOAD-QUALIFICATION.md`.
 
 - Correction 12 (unreleased): explicit directed-pair HIP numerical
   validation in `validation/`. Independent SM writes/reads, HIP peer copies
