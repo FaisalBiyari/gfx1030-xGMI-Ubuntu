@@ -34,7 +34,10 @@ as evidence of its authenticity. A digest does not substitute for release
 signatures, build attestation or package review.
 
 The development builder validates output and emits SHA256SUMS and
-MANIFEST.txt, including the manifest digest. Authenticate the builder's
+MANIFEST.txt, including the manifest digest. The separate full build
+provenance record binds source, dependency, transformation, toolchain
+and output hashes. See [build reproducibility](BUILD-REPRODUCIBILITY.md).
+The installer checksum manifest still contains exactly five .deb entries. Authenticate the builder's
 output separately. The historical releases use different ABI/version
 metadata and may have different manifest names; this installer refuses
 them instead of silently interpreting them as corrected development builds.
