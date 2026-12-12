@@ -26,8 +26,11 @@
   archive-bound sealed provenance. The paired workflow requires both
   full independently built five-package bundles and rehashes them.
   Offline environment run 49033920028 passed with all four reference
-  source/delta/toolchain hashes matching. The paired-build path now
-  includes stricter archive-bound preparation and bounded failure logs.
+  source/delta/toolchain hashes matching. Enhanced archive-bound run
+  49034872172 also passed all four reference hash checks. Add bounded
+  failure logs and read-only package member difference diagnostics;
+  these do not waive strict package byte equality. Regression run
+  49035274471 passed 182 Python methods plus two C++ reference tests.
   Full patched-kernel compilation and paired package reproduction
   remain outstanding. Do not treat the historical
   source pin as a current security baseline.
