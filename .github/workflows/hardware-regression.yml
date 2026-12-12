@@ -13,6 +13,7 @@ on:
       - 'scripts/dependency_archives.py'
       - 'tests/test-dependency-archives.py'
       - 'scripts/build_provenance.py'
+      - 'scripts/diagnose-package-differences.py'
       - 'build-locks/**'
       - 'tests/test-build-reproducibility.py'
       - 'scripts/verify-kernel.sh'
@@ -62,7 +63,7 @@ jobs:
           bash -n scripts/prepare-build-container.sh
           bash -n scripts/install-locked-build-dependencies.sh
           bash -n scripts/fetch-locked-build-inputs.sh
-          python3 -m py_compile scripts/build_inputs.py scripts/build_provenance.py tests/test-build-reproducibility.py
+          python3 -m py_compile scripts/build_inputs.py scripts/build_provenance.py tests/test-build-reproducibility.py scripts/diagnose-package-differences.py
           python3 tests/test-build-reproducibility.py
           python3 -m py_compile scripts/dependency_archives.py tests/test-dependency-archives.py
           python3 tests/test-dependency-archives.py
