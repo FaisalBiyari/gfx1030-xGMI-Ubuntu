@@ -6,6 +6,9 @@ on:
       - '.github/workflows/hardware-regression.yml'
       - 'scripts/hardware_verify.py'
       - 'scripts/build-kernel.sh'
+      - 'scripts/prepare-build-container.sh'
+      - 'scripts/install-locked-build-dependencies.sh'
+      - 'scripts/fetch-locked-build-inputs.sh'
       - 'scripts/build_inputs.py'
       - 'scripts/dependency_archives.py'
       - 'tests/test-dependency-archives.py'
@@ -56,6 +59,9 @@ jobs:
           git status --porcelain
           git hash-object scripts/hardware_verify.py tests/test-hardware-verify.py examples/hardware-*.json
           bash -n scripts/build-kernel.sh
+          bash -n scripts/prepare-build-container.sh
+          bash -n scripts/install-locked-build-dependencies.sh
+          bash -n scripts/fetch-locked-build-inputs.sh
           python3 -m py_compile scripts/build_inputs.py scripts/build_provenance.py tests/test-build-reproducibility.py
           python3 tests/test-build-reproducibility.py
           python3 -m py_compile scripts/dependency_archives.py tests/test-dependency-archives.py
