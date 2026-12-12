@@ -1,0 +1,197 @@
+# Correction 14 — reproducible kernel build and packaging
+
+The development builder now separates acquisition, approval, preparation,
+compilation and artifact comparison. It is not a package installer and
+must never modify a production host's APT configuration. Historical
+release binaries are not produced by this revised workflow.
+
+## Pinned source
+
+Ubuntu 26.04 (resolute) amd64, source package linux=7.0.0-44.44,
+snapshot 20261125T000000Z. The checked-in
+[source lock](../build-locks/linux-7.0.0-44.44.json) was obtained from
+Ubuntu's authenticated Sources indices, then independently downloaded,
+SHA-256/size checked and extracted in runs 49030896349 and 49031023262.
+Its SHA-256 is:
+
+    209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2
+
+The lock covers the exact .dsc, original tarball and Ubuntu diff archive.
+Review the checked-out commit and the approved digest independently.
+A matching version or upstream Git tag alone is not accepted. The
+historical snapshot is a reproducibility input, not a claim that this
+old kernel or its build dependencies are current or secure. Review
+superseding security updates before public release.
+
+## Prepare an isolated build environment
+
+Use a disposable Ubuntu 26.04 amd64 VM/container with a normal build
+user, adequate memory and at least 45 GiB free for a full build (8 GiB
+for source preparation only). Do not use the production GPU host.
+Prepare and approve the exact build environment separately. For the
+reference acquisition procedure see
+[the preparation workflow](../.github/workflows/kernel-prepare.yml).
+The workflow uses a digest-pinned Ubuntu base image and the historical
+archive with signed Ubuntu metadata. Disable expiry checks only for
+that explicitly historical snapshot; keep APT signature verification
+enabled. Do not mix current archive packages with a historical lock.
+
+The archive snapshot can be selected using a deb822 source in a disposable
+environment. Example (requires a working TLS CA bundle):
+
+~~~
+Types: deb deb-src
+URIs: https://snapshot.ubuntu.com/ubuntu/20261125T000000Z/
+Suites: resolute resolute-updates resolute-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+Check-Valid-Until: no
+~~~
+
+Use explicit APT source-list options to restrict acquisition to this
+source and no source-parts directories. Review the base image identity,
+APT trust roots and full dependency resolution. The reference workflow
+uses the runner's CA bundle for HTTPS rather than installing a newer
+bootstrap package from the live archive.
+
+Install the exact kernel build dependencies using
+apt-get build-dep linux=7.0.0-44.44, never unversioned linux.
+The core tools and Rust/LLVM packages are listed in the reference
+workflow. Resolve and review dependency changes before installing;
+do not use unauthenticated archives or force downgrades to hide drift.
+The version lock records the entire installed dpkg package inventory
+(including transitive dependencies), not only the direct build deps.
+
+Download the source archives using the same authenticated snapshot:
+
+~~~bash
+mkdir /path/to/new-source-bundle
+cd /path/to/new-source-bundle
+apt-get -o Dir::Etc::sourcelist=/path/to/snapshot.sources \
+  -o Dir::Etc::sourceparts=- source --download-only linux=7.0.0-44.44
+~~~
+
+Only the three approved source archives may be present in the bundle.
+The source verification helper rejects unexpected, missing, modified,
+symlinked or nonregular objects. Keep source archives immutable and
+retain the authenticated source metadata for provenance. Source-record
+parsing is not a substitute for authenticating the APT indices.
+
+From the reviewed repository, record the environment before any build:
+
+~~~bash
+python3 scripts/build_inputs.py dependency-record > /path/to/dependency-lock.json
+sha256sum /path/to/dependency-lock.json
+~~~
+
+Review the resulting inventory and approve its digest independently
+before using it. The same environment and approved dependency lock
+must be used for paired builds; do not generate a new lock merely to
+make a mismatched environment pass. Exact installed versions are
+necessary but not sufficient to prove package binary authenticity.
+Preserve the base image and signed repository metadata/archive
+acquisition evidence, including the package payload hashes, for release
+provenance. The current checks do not create a fully hermetic build
+environment or verify every installed file. No full build is yet qualified.
+
+## Prepare/build
+
+Use a clean, independently reviewed Git checkout (tracked and
+nonignored untracked changes are refused) and a new workspace path.
+Keep the source bundle and approved locks outside the workspace.
+The builder must be run as an unprivileged user. It requires already
+prepared dependencies and never calls sudo or APT. It stages verified
+archives, extracts a fresh source tree, checks the base changelog,
+applies the ordered checksummed patch suite, regenerates Debian
+control metadata and checks build dependencies. No reused source,
+unversioned source/dependency fallback or mutable patch override
+is accepted.
+
+~~~bash
+export SOURCE_BUNDLE=/path/to/new-source-bundle
+export SOURCE_LOCK="$PWD/build-locks/linux-7.0.0-44.44.json"
+export SOURCE_LOCK_SHA256=209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2
+export DEPENDENCY_LOCK=/path/to/dependency-lock.json
+export DEPENDENCY_LOCK_SHA256=REPLACE_WITH_INDEPENDENTLY_APPROVED_DIGEST
+export CUSTOM_ABI_NUM=4345
+export BUILD_JOBS=8
+BUILD_PREPARE_ONLY=1 bash scripts/build-kernel.sh /path/to/new-preparation
+~~~
+
+Use a distinct, nonexistent workspace for the actual build:
+
+~~~bash
+BUILD_PREPARE_ONLY=0 bash scripts/build-kernel.sh /path/to/new-build
+~~~
+
+The preparation-only mode performs source and packaging preparation,
+not full compilation or package generation. A successful preparation
+does not prove that the kernel compiles, boots, or works on hardware.
+The builder uses a restricted environment, UTC, a source-derived
+SOURCE_DATE_EPOCH and KBUILD_BUILD_TIMESTAMP, fixed neutral identity,
+and explicit build parallelism (1–16, default 8). Rust 1.93.1 with
+LLVM 21.1.8 and Clang 21.1.8 are required. Do not choose a higher
+parallelism than the environment can support. Workspace paths must
+contain only simple ASCII path characters. Use a network-isolated
+build environment; the environment allowlist is not a sandbox.
+
+The complete pristine and prepared source inventories include file
+hashes, sizes, modes, directories and symlink targets. Their delta
+covers the applied patches and generated packaging changes, not only
+a selected list of C files. Keep the verified original source archives,
+repository commit and prepared tree to make all transformations
+reconstructible. The inventory intentionally excludes timestamps and
+does not attest ownership, xattrs or runtime-loaded dependencies.
+
+## Output and verification
+
+The five development .deb files are still sealed with the existing
+package integrity tool and exact ABI/version/architecture gates.
+Never rewrite finished .deb files to make them match. Output also
+includes SOURCE-LOCK.json, DEPENDENCY-LOCK.json, SOURCE-TREE-PRISTINE.json,
+SOURCE-TREE-PREPARED.json, SOURCE-DELTA.json, TOOLCHAIN.json,
+PCI-SERIES.json, MANIFEST.txt and BUILD-PROVENANCE.json. The package
+SHA256SUMS retains its existing exact five-package format for the
+installer. The separate provenance record hashes every output file
+except itself and records the commit, source and dependency lock
+digests, tree/delta/toolchain digests, source epoch and job count.
+
+~~~bash
+python3 scripts/build_provenance.py verify --out /path/to/new-build/out
+~~~
+
+A verified local provenance record is not a signed publisher attestation.
+Protect logs and source metadata; review paths and other private details
+before any publication. Retain complete corresponding source and review
+license obligations separately. See
+[package qualification](PACKAGE-QUALIFICATION.md) for the installer
+workflow; installing still requires an independently approved manifest
+digest and the managed known-good fallback process.
+
+## Paired clean-room reproducibility
+
+Build twice from the same reviewed commit, exact approved archives and
+dependency inventory, using independently created disposable environments,
+the same neutral configuration and the same job count. Use different
+workspace paths to expose path dependence. Capture complete toolchain,
+source and artifact evidence. Compare the actual output directories:
+
+~~~bash
+python3 scripts/build_provenance.py compare /path/to/build-a/out /path/to/build-b/out
+~~~
+
+The comparator rehashes all files in each directory, checks the package
+manifest, validates exact five-package identity and requires equal
+source/dependency/toolchain inputs and identical package bytes.
+MATCH describes this pair of outputs only; it does not prove independent
+provenance, signature authenticity or actual GPU execution. Investigate
+differences with diffoscope and inspect embedded timestamps, paths,
+debug/BTF data, compiler flags, module compression and package archive
+ordering. Do not strip or normalize differences after build just to
+report MATCH.
+
+A complete paired build, real package payload validation and boot/hardware
+qualification are outstanding. Standard GitHub-hosted runs currently
+cover source acquisition, synthetic regression and attempted source
+preparation, not a complete kernel build. Retain exact evidence and
+do not claim bit-for-bit reproducibility until both actual builds pass.
