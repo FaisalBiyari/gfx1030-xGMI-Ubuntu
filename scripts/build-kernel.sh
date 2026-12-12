@@ -80,7 +80,9 @@ mkdir -m 700 -- "$WORK" || die 'cannot create fresh private workspace'
 mkdir -- "$OUT" "$WORK/src" "$WORK/input" "$WORK/home" "$WORK/tmp"
 export HOME="$WORK/home" TMPDIR="$WORK/tmp"
 FREE_KIB=$(df -Pk "$WORK" | awk 'NR==2{print $4}')
-[[ -n "${FREE_KIB:-}" && $FREE_KIB -ge $((45*1024*1024)) ]] || die 'need >= 45 GiB free at workspace'
+MIN_FREE_GIB=45
+[[ "$BUILD_PREPARE_ONLY" == 1 ]] && MIN_FREE_GIB=8
+[[ -n "${FREE_KIB:-}" && $FREE_KIB -ge $((MIN_FREE_GIB*1024*1024)) ]] || die "need >= $MIN_FREE_GIB GiB free at workspace"
 [[ -s "$PATCH_DIR_REPO/SHA256SUMS" ]] || die 'patch manifest missing'
 (cd "$PATCH_DIR_REPO" && sha256sum -c SHA256SUMS) || die 'vendored patch checksum mismatch'
 ok 'reviewed repository and patch checksums verified'
@@ -254,19 +256,22 @@ if grep -q 'KBUILD_BUILD_USER="builder"' "$IDENTF"; then
 else
   python3 - <<'IDENT_PY'
 from pathlib import Path
+import os
 f = Path('debian/rules.d/0-common-vars.mk')
 lines = f.read_text().splitlines(True)
-anchor = next((i for i,l in enumerate(lines) if 'KBUILD_BUILD_VERSION="$(uploadnum)"' in l), None)
-if anchor is None:
-    raise SystemExit('identity anchor KBUILD_BUILD_VERSION not found — packaging drift')
+anchors = [i for i,l in enumerate(lines) if 'KBUILD_BUILD_VERSION="$(uploadnum)"' in l]
+if len(anchors) != 1:
+    raise SystemExit('identity anchor KBUILD_BUILD_VERSION not unique — packaging drift')
+anchor = anchors[0]
 pad = lines[anchor][:len(lines[anchor]) - len(lines[anchor].lstrip())]
 lines[anchor+1:anchor+1] = [f'{pad}KBUILD_BUILD_USER="builder" \\\n',
-                            f'{pad}KBUILD_BUILD_HOST="localhost" \\\n']
+                            f'{pad}KBUILD_BUILD_HOST="localhost" \\\n',
+                            f'{pad}KBUILD_BUILD_TIMESTAMP="{os.environ["KBUILD_BUILD_TIMESTAMP"]}" \\\n']
 f.write_text(''.join(lines))
 print('IDENTITY=INJECTED at line', anchor+2)
 IDENT_PY
 fi
-grep -q 'KBUILD_BUILD_HOST="localhost"' "$IDENTF" || die 'identity injection failed'
+grep -Fq 'KBUILD_BUILD_HOST="localhost"' "$IDENTF" && grep -Fq "KBUILD_BUILD_TIMESTAMP=\"$KBUILD_BUILD_TIMESTAMP\"" "$IDENTF" || die 'identity/timestamp injection failed'
 
 JOBS="$BUILD_JOBS"
 export DEB_BUILD_OPTIONS="parallel=$JOBS"
@@ -278,6 +283,8 @@ python3 "$HERE/build_provenance.py" delta --before "$WORK/SOURCE-TREE-PRISTINE.j
 python3 "$HERE/build_provenance.py" tools --output "$WORK/TOOLCHAIN.json"
 info "JOBS=$JOBS SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
 if [[ "$BUILD_PREPARE_ONLY" == 1 ]]; then
+  python3 "$HERE/build_inputs.py" verify-dependencies --lock "$WORK/input/DEPENDENCY-LOCK.json" --sha256 "$DEPENDENCY_LOCK_SHA256"
+  [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$REPO_COMMIT" && -z "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ]] || die 'repository changed during preparation'
   echo 'SOURCE_PREPARATION=PASS; KERNEL_BUILD=NOT_TESTED'
   exit 0
 fi
