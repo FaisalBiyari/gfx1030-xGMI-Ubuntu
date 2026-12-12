@@ -503,5 +503,8 @@ Archive evidence is incorporated into sealed build provenance when
 supplied; paired qualification requires matching archive locks.
 The explicitly triggered paired workflow uses independent runners,
 distinct workspaces and actual package bytes, not merely reported
-hashes. Offline environment qualification, full compilation and paired
-clean-room package reproduction remain distinct gates.
+hashes. Offline installation and source preparation passed in run 49033920028;
+all four reference source/delta/toolchain hashes matched. The stricter
+archive-bound preparation uses the same acquisition and archive inputs
+as the paired workflow. Full compilation and paired clean-room package
+reproduction remain distinct, unqualified gates.
