@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Deterministic source-tree evidence and build-output provenance."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+
+import build_inputs as inputs
+
+
+def inventory(root):
+    root = root.resolve(strict=True)
+    inputs.require(root.is_dir(), "tree root is not a directory")
+    result = {}
+    def fail(exc):
+        raise exc
+    for directory, dirs, names in os.walk(root, followlinks=False, onerror=fail):
+        for name in sorted(dirs + names):
+            path = Path(directory) / name
+            key = path.relative_to(root).as_posix()
+            info = path.lstat()
+            mode = stat.S_IMODE(info.st_mode)
+            if stat.S_ISLNK(info.st_mode):
+                result[key] = dict(type="symlink", target=os.readlink(path))
+                if name in dirs:
+                    dirs.remove(name)
+            elif stat.S_ISDIR(info.st_mode):
+                result[key] = dict(type="directory", mode=mode)
+            elif stat.S_ISREG(info.st_mode):
+                result[key] = dict(type="file", mode=mode, size=info.st_size, sha256=inputs.digest(path))
+            else:
+                raise ValueError("unsupported source-tree object: " + key)
+    return result
+
+
+def delta(before, after):
+    return {p: dict(before=before.get(p), after=after.get(p))
+            for p in sorted(set(before) | set(after)) if before.get(p) != after.get(p)}
+
+
+def write_new(path, value):
+    with path.open("xb") as f:
+        f.write(inputs.canonical(value))
+
+
+def read_inventory(path):
+    with path.open("r") as f:
+        value = json.load(f, object_pairs_hook=inputs.unique)
+    inputs.require(isinstance(value, dict), "invalid source inventory")
+    return value
+
+
+def tools():
+    commands = {
+        "gcc": ["gcc", "--version"], "g++": ["g++", "--version"],
+        "ld": ["ld", "--version"], "clang": ["clang", "--version"],
+        "rustc": ["rustc", "-vV"], "make": ["make", "--version"],
+        "dpkg": ["dpkg", "--version"], "pahole": ["pahole", "--version"],
+        "fakeroot": ["fakeroot", "--version"], "git": ["git", "--version"],
+        "python3": ["python3", "--version"], "zstd": ["zstd", "--version"],
+    }
+    result = {}
+    for key, argv in commands.items():
+        import shutil
+        path = shutil.which(argv[0])
+        inputs.require(path is not None, "missing tool " + key)
+        output = subprocess.check_output(argv, stderr=subprocess.STDOUT, text=True, timeout=30)
+        result[key] = dict(sha256=inputs.digest(Path(path).resolve(strict=True)), version=output.strip())
+    return result
+
+
+def seal(out, source_lock, deps_lock, source_tree, source_delta, toolchain, repo_commit, epoch, jobs):
+    inputs.require(bool(inputs.SHA.fullmatch(source_lock)) and bool(inputs.SHA.fullmatch(deps_lock)),
+                   "missing approved input digest")
+    inputs.require(len(repo_commit)==40 and all(c in "0123456789abcdef" for c in repo_commit),
+                   "missing repository commit")
+    for name in ("SOURCE-LOCK.json", "DEPENDENCY-LOCK.json", "SOURCE-TREE-PRISTINE.json",
+                 "SOURCE-TREE-PREPARED.json", "SOURCE-DELTA.json", "TOOLCHAIN.json"):
+        inputs.require((out / name).is_file(), "missing build evidence: " + name)
+    inputs.require(inputs.digest(out/"SOURCE-LOCK.json")==source_lock and
+                   inputs.digest(out/"DEPENDENCY-LOCK.json")==deps_lock,
+                   "copied lock differs from approved input")
+    inputs.require(inputs.digest(out/"SOURCE-TREE-PREPARED.json")==source_tree and
+                   inputs.digest(out/"SOURCE-DELTA.json")==source_delta and
+                   inputs.digest(out/"TOOLCHAIN.json")==toolchain, "build evidence drift")
+    artifacts = {}
+    for p in sorted(out.iterdir()):
+        st=p.lstat()
+        inputs.require(stat.S_ISREG(st.st_mode), "unexpected build output object")
+        artifacts[p.name]=dict(size=st.st_size, sha256=inputs.digest(p))
+    inputs.require("SHA256SUMS" in artifacts and len([x for x in artifacts if x.endswith(".deb")])==5,
+                   "missing sealed package bundle")
+    result=dict(schema=1, repo_commit=repo_commit, source_lock_sha256=source_lock,
+                dependency_lock_sha256=deps_lock, source_date_epoch=epoch,
+                jobs=jobs, prepared_source_tree_sha256=source_tree,
+                source_delta_sha256=source_delta, toolchain_sha256=toolchain,
+                artifacts=artifacts, reproducibility="NOT_TESTED",
+                hardware_qualification="NOT_TESTED")
+    write_new(out/"BUILD-PROVENANCE.json", result)
+
+
+def compare(a,b):
+    for key in ("repo_commit","source_lock_sha256","dependency_lock_sha256",
+                "source_date_epoch","jobs","prepared_source_tree_sha256",
+                "source_delta_sha256","toolchain_sha256"):
+        inputs.require(a[key]==b[key], "build inputs differ: "+key)
+    left={k:v for k,v in a["artifacts"].items() if k.endswith(".deb")}
+    right={k:v for k,v in b["artifacts"].items() if k.endswith(".deb")}
+    inputs.require(len(left)==5 and len(right)==5 and left==right,
+                   "package bytes differ or expected packages missing")
+    return dict(status="MATCH", packages=left, hardware_qualification="NOT_TESTED",
+                provenance_authenticity="UNVERIFIED")
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    sub=p.add_subparsers(dest="action",required=True)
+    q=sub.add_parser("inventory");q.add_argument("--tree",type=Path,required=True);q.add_argument("--output",type=Path,required=True)
+    q=sub.add_parser("delta");q.add_argument("--before",type=Path,required=True);q.add_argument("--after",type=Path,required=True);q.add_argument("--output",type=Path,required=True)
+    q=sub.add_parser("tools");q.add_argument("--output",type=Path,required=True)
+    q=sub.add_parser("seal");q.add_argument("--out",type=Path,required=True)
+    for key in ("source-lock","deps-lock","source-tree","source-delta","toolchain","repo-commit"):
+        q.add_argument("--"+key,required=True)
+    q.add_argument("--epoch",type=int,required=True);q.add_argument("--jobs",type=int,required=True)
+    q=sub.add_parser("compare");q.add_argument("first",type=Path);q.add_argument("second",type=Path)
+    a=p.parse_args()
+    try:
+        if a.action=="inventory": write_new(a.output,inventory(a.tree))
+        elif a.action=="delta": write_new(a.output,delta(read_inventory(a.before),read_inventory(a.after)))
+        elif a.action=="tools": write_new(a.output,tools())
+        elif a.action=="seal": seal(a.out,a.source_lock,a.deps_lock,a.source_tree,a.source_delta,a.toolchain,a.repo_commit,a.epoch,a.jobs)
+        else: print(json.dumps(compare(read_inventory(a.first),read_inventory(a.second)),indent=2))
+        return 0
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as exc:
+        print("BUILD_PROVENANCE_FAILURE:",exc,file=sys.stderr)
+        return 1
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
