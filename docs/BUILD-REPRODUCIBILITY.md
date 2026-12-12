@@ -154,8 +154,16 @@ must not be confused with allowing remote package downloads.
 The initial offline run 49033702252 failed on Ubuntu APT's local-path
 handling under --no-download; the revised script retains network
 isolation and uses APT's local-file acquisition path instead.
-Until the revised environment qualification completes successfully,
-the offline-install path remains unqualified.
+Revised run 49033920028 completed successfully: all 412 archives
+were verified, the exact installed package inventory matched, and
+the network-isolated preparation emitted OFFLINE_PREPARATION=PASS.
+The pristine/prepared source, transformation delta and toolchain
+hashes also matched the previously observed reference. A nonfatal
+update-alternatives warning about a missing Bash manual page was
+observed; it did not invalidate those checks. The subsequent
+qualification uses the shared bounded acquisition script and explicit
+archive-bound builder inputs, with mandatory reference hash comparison.
+Neither preparation run constitutes full compilation.
 
 A matching installed inventory, archive lock and toolchain fingerprint
 is evidence of the prescribed preparation process, not proof of every
@@ -283,7 +291,10 @@ commit and read-only verified inputs. It retains both actual sealed
 bundles temporarily (three days) and independently rehashes and compares
 them. Do not run expensive full-build jobs on every commit.
 The paired workflow is implemented but has not yet executed the two
-full builds. Complete compilation, paired package reproduction, actual
+full builds. Failed compilation retains only bounded known diagnostic
+logs for three days, separately from successful sealed outputs.
+No complete source tree, signing key, or arbitrary generated
+executable is uploaded as a failure diagnostic. Complete compilation, paired package reproduction, actual
 boot and hardware qualification remain outstanding. Retain exact
 evidence and never claim bit-for-bit reproducibility until both actual
 builds and comparison pass.
