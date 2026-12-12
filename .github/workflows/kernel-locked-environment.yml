@@ -5,6 +5,14 @@ on:
     paths:
       - '.github/workflows/kernel-locked-environment.yml'
       - 'scripts/install-locked-build-dependencies.sh'
+      - 'scripts/fetch-locked-build-inputs.sh'
+      - 'scripts/dependency_archives.py'
+      - 'scripts/build-kernel.sh'
+      - 'scripts/build_inputs.py'
+      - 'scripts/build_provenance.py'
+      - 'scripts/apply-pci-series.py'
+      - 'build-locks/**'
+      - 'patches/**'
 permissions:
   contents: read
 concurrency:
@@ -22,23 +30,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          mkdir -m 755 "$RUNNER_TEMP/source-archives"
-          python3 scripts/dependency_archives.py \
-            --dependency-lock build-locks/resolute-amd64-dependencies.json \
-            --dependency-sha256 a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576 \
-            fetch --archive-lock build-locks/resolute-amd64-archives.json \
-            --archive-sha256 748b5be15692b131566cf639ce05a5b2c64f6715baf21976dae8acf7c50e669b \
-            --directory "$RUNNER_TEMP/dependency-archives"
-          chmod 755 "$RUNNER_TEMP/dependency-archives"
-          for f in linux_7.0.0-44.44.dsc linux_7.0.0-44.44.diff.gz linux_7.0.0.orig.tar.gz; do
-            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-              "https://snapshot.ubuntu.com/ubuntu/20261125T000000Z/pool/main/l/linux/$f" \
-              --output "$RUNNER_TEMP/source-archives/$f"
-          done
-          python3 scripts/build_inputs.py verify-source \
-            --lock build-locks/linux-7.0.0-44.44.json \
-            --sha256 209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
-            --bundle "$RUNNER_TEMP/source-archives"
+          bash scripts/fetch-locked-build-inputs.sh "$RUNNER_TEMP/locked-inputs"
       - name: Reinstall exact archives and prepare patched source without networking
         shell: bash
         run: |
@@ -46,8 +38,8 @@ jobs:
           image=ubuntu:resolute-20261105.1@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
           docker run --rm --network none --security-opt=no-new-privileges \
             --mount "type=bind,src=$PWD,dst=/repo,readonly" \
-            --mount "type=bind,src=$RUNNER_TEMP/dependency-archives,dst=/dependency-archives,readonly" \
-            --mount "type=bind,src=$RUNNER_TEMP/source-archives,dst=/source-archives,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/locked-inputs/dependency-archives,dst=/dependency-archives,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/locked-inputs/source-archives,dst=/source-archives,readonly" \
             "$image" bash -ec '
               bash /repo/scripts/install-locked-build-dependencies.sh --disposable-container
               useradd -m -s /bin/bash builder
@@ -60,9 +52,18 @@ jobs:
                 SOURCE_LOCK_SHA256=209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
                 DEPENDENCY_LOCK=/work/repo/build-locks/resolute-amd64-dependencies.json \
                 DEPENDENCY_LOCK_SHA256=a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576 \
-                BUILD_PREPARE_ONLY=1 BUILD_JOBS=8 CUSTOM_ABI_NUM=4345 \
+                DEPENDENCY_ARCHIVE_BUNDLE=/dependency-archives \
+                DEPENDENCY_ARCHIVE_LOCK_SHA256=748b5be15692b131566cf639ce05a5b2c64f6715baf21976dae8acf7c50e669b \
+                BUILD_PREPARE_ONLY=1 BUILD_JOBS=4 CUSTOM_ABI_NUM=4345 \
                 bash scripts/build-kernel.sh /work/locked-offline-preparation
               sha256sum /work/locked-offline-preparation/SOURCE-TREE-{PRISTINE,PREPARED}.json \
                 /work/locked-offline-preparation/SOURCE-DELTA.json /work/locked-offline-preparation/TOOLCHAIN.json
-              echo "OFFLINE_PREPARATION=PASS; KERNEL_BUILD=NOT_TESTED"
+              cd /work/locked-offline-preparation
+              cmp input/DEPENDENCY-ARCHIVES.json /repo/build-locks/resolute-amd64-archives.json
+              printf "%s\n" \
+                "c4274e95117d8624177568d87a424193008325e603d5563176a150778e43fdb5  SOURCE-TREE-PRISTINE.json" \
+                "2fc22f4f2b9af499bec156ec147504f697f1fe6f26cc6a4f0396253ebebb9706  SOURCE-TREE-PREPARED.json" \
+                "1c244959bf51e505884fa8bd8e1a2a784fa1139eb1650174a52aaa0f0a183bed  SOURCE-DELTA.json" \
+                "dddc6e867282abb17f34108ec7fbcf52a4892e9305dfb23627b35bbb81686813  TOOLCHAIN.json" | sha256sum -c -
+              echo "OFFLINE_ARCHIVE_BOUND_PREPARATION=MATCH; KERNEL_BUILD=NOT_TESTED"
             '
