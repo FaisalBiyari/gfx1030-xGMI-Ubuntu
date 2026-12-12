@@ -25,8 +25,11 @@
   bounded acquisition, isolated local-only dependency preparation and
   archive-bound sealed provenance. The paired workflow requires both
   full independently built five-package bundles and rehashes them.
-  Complete offline environment, patched-kernel compilation and paired
-  package reproduction remain outstanding. Do not treat the historical
+  Offline environment run 49033920028 passed with all four reference
+  source/delta/toolchain hashes matching. The paired-build path now
+  includes stricter archive-bound preparation and bounded failure logs.
+  Full patched-kernel compilation and paired package reproduction
+  remain outstanding. Do not treat the historical
   source pin as a current security baseline.
 - Correction 13: add version-bound, explicit rank-group RCCL
   correctness tests for all-reduce, all-gather, reduce-scatter and
