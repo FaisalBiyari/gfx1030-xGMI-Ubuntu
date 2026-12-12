@@ -23,7 +23,20 @@ addresses, or paths appear here.
   `build-locks/resolute-amd64-dependencies.json` (SHA-256
   a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576).
   Actual preparation emitted PASS in run 49031203563, superseded during
-  cleanup; independent locked distinct-workspace comparison is pending.
+  cleanup; independent run 49031579553 completed successfully with matching
+  dependency inventory, source inventories, delta and toolchain hashes.
+- Binary archive lock: 412 exact archive sizes, SHA-256 values and
+  Debian identities, all from the authenticated primary snapshot.
+  Runs 49033328714 and 49033535523 verified all 600,766,878 bytes.
+  Pin build-locks/resolute-amd64-archives.json SHA-256
+  748b5be15692b131566cf639ce05a5b2c64f6715baf21976dae8acf7c50e669b.
+  Use read-only archives in the network-isolated disposable container;
+  the builder records verified archive evidence when both archive inputs
+  are supplied. Without it, outputs are version-locked probes only.
+  Offline install and full-build qualification remain distinct gates;
+  paired CI compares both actual sealed five-package bundles with
+  the explicit archive-lock requirement. Do not claim package
+  reproducibility from matching source preparation alone.
 - Build with explicit ABI and fixed job count, Rust 1.93.1 and LLVM/
   Clang 21.1.8. Inject neutral build user, host and source-derived
   timestamp into recursive kernel make commands. Record complete
