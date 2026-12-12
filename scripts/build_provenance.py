@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 import build_inputs as inputs
+import dependency_archives as archives
 import package_integrity as packages
 
 
@@ -75,6 +76,16 @@ def tools():
     return result
 
 
+def verify_archive_lock(out, artifacts, deps_lock):
+    name="DEPENDENCY-ARCHIVES.json"
+    if name not in artifacts:
+        return None
+    pkgs=archives.dependencies(out/"DEPENDENCY-LOCK.json",deps_lock)
+    digest=artifacts[name]["sha256"]
+    archives.validate(inputs.read_lock(out/name,digest),pkgs,deps_lock)
+    return digest
+
+
 def seal(out, source_lock, deps_lock, source_tree, source_delta, toolchain, repo_commit, epoch, jobs, abi):
     inputs.require(bool(inputs.SHA.fullmatch(source_lock)) and bool(inputs.SHA.fullmatch(deps_lock)),
                    "missing approved input digest")
@@ -94,6 +105,7 @@ def seal(out, source_lock, deps_lock, source_tree, source_delta, toolchain, repo
         st=p.lstat()
         inputs.require(stat.S_ISREG(st.st_mode), "unexpected build output object")
         artifacts[p.name]=dict(size=st.st_size, sha256=inputs.digest(p))
+    verify_archive_lock(out,artifacts,deps_lock)
     _, _, expected = packages.bundle_spec(abi)
     inputs.require("SHA256SUMS" in artifacts and {x for x in artifacts if x.endswith(".deb")}==set(expected),
                    "missing or extra sealed package")
@@ -145,21 +157,27 @@ def verify(out):
     inputs.require(all(artifacts[k]["sha256"]==v for k,v in sums.items()), "package manifest mismatch")
     inputs.require(read_inventory(out/"SOURCE-DELTA.json")==delta(read_inventory(out/"SOURCE-TREE-PRISTINE.json"),
                    read_inventory(out/"SOURCE-TREE-PREPARED.json")), "source delta is inconsistent")
+    verify_archive_lock(out,artifacts,record["dependency_lock_sha256"])
     packages.validate_packages(out,record["abi"])
     return record
 
 
-def compare(a,b):
+def compare(a,b,require_archive_lock=False):
     for key in ("abi","repo_commit","source_lock_sha256","dependency_lock_sha256","pristine_source_tree_sha256",
                 "source_date_epoch","jobs","prepared_source_tree_sha256",
                 "source_delta_sha256","toolchain_sha256"):
         inputs.require(a[key]==b[key], "build inputs differ: "+key)
+    archive_a=a["artifacts"].get("DEPENDENCY-ARCHIVES.json")
+    archive_b=b["artifacts"].get("DEPENDENCY-ARCHIVES.json")
+    inputs.require(archive_a==archive_b,"binary dependency archive locks differ")
+    inputs.require(not require_archive_lock or archive_a is not None,"binary dependency archive evidence required")
     left={k:v for k,v in a["artifacts"].items() if k.endswith(".deb")}
     right={k:v for k,v in b["artifacts"].items() if k.endswith(".deb")}
     inputs.require(len(left)==5 and len(right)==5 and left==right,
                    "package bytes differ or expected packages missing")
     return dict(status="MATCH", packages=left, hardware_qualification="NOT_TESTED",
-                provenance_authenticity="UNVERIFIED")
+                provenance_authenticity="UNVERIFIED",
+                dependency_archive_lock="MATCH" if archive_a is not None else "NOT_RECORDED")
 
 
 def main():
@@ -174,6 +192,7 @@ def main():
     q.add_argument("--epoch",type=int,required=True);q.add_argument("--jobs",type=int,required=True);q.add_argument("--abi",required=True)
     q=sub.add_parser("verify");q.add_argument("--out",type=Path,required=True)
     q=sub.add_parser("compare");q.add_argument("first",type=Path);q.add_argument("second",type=Path)
+    q.add_argument("--require-archive-lock",action="store_true")
     a=p.parse_args()
     try:
         if a.action=="inventory": write_new(a.output,inventory(a.tree))
@@ -183,7 +202,7 @@ def main():
         elif a.action=="verify": verify(a.out);print("BUILD_PROVENANCE=VERIFIED; AUTHENTICITY=UNVERIFIED")
         else:
             inputs.require(a.first.resolve()!=a.second.resolve(), "require two distinct output directories")
-            print(json.dumps(compare(verify(a.first),verify(a.second)),indent=2))
+            print(json.dumps(compare(verify(a.first),verify(a.second),a.require_archive_lock),indent=2))
         return 0
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as exc:
         print("BUILD_PROVENANCE_FAILURE:",exc,file=sys.stderr)
