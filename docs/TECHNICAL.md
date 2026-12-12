@@ -492,5 +492,16 @@ reference dependency closure and actual patch/control preparation were
 observed in run 49031203563, which emitted SOURCE_PREPARATION=PASS
 before cancellation during cleanup. Synthetic regressions cover input
 refusal, dependency drift, source deltas and artifact comparison.
-Independent locked preparation comparison, complete compilation and
-paired clean-room package reproduction remain distinct gates.
+Independent locked preparation run 49031579553 passed with identical
+pristine and prepared source inventories, delta and toolchain evidence.
+The binary archive lock binds all 412 dependency versions to
+authenticated Ubuntu archive identities and SHA-256 values; actual
+archive downloads and Debian metadata passed in runs 49033328714
+and 49033535523. The new disposable offline preparation path uses
+only verified read-only archives and empty APT source/index lists.
+Archive evidence is incorporated into sealed build provenance when
+supplied; paired qualification requires matching archive locks.
+The explicitly triggered paired workflow uses independent runners,
+distinct workspaces and actual package bytes, not merely reported
+hashes. Offline environment qualification, full compilation and paired
+clean-room package reproduction remain distinct gates.
