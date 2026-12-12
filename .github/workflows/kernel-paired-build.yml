@@ -33,7 +33,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           [[ "$BUILD_VARIANT" == a || "$BUILD_VARIANT" == b ]]
-          mkdir -m 700 "$RUNNER_TEMP/kernel-output"
+          mkdir -m 700 "$RUNNER_TEMP/kernel-output" "$RUNNER_TEMP/kernel-diagnostics"
           image=ubuntu:resolute-20261105.1@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
           docker pull "$image"
           docker run --rm --network none --security-opt=no-new-privileges \
@@ -41,6 +41,7 @@ jobs:
             --mount "type=bind,src=$RUNNER_TEMP/locked-inputs/dependency-archives,dst=/dependency-archives,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/locked-inputs/source-archives,dst=/source-archives,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/kernel-output,dst=/qualification-output" \
+            --mount "type=bind,src=$RUNNER_TEMP/kernel-diagnostics,dst=/qualification-diagnostics" \
             -e "BUILD_VARIANT=$BUILD_VARIANT" -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id -g)" \
             "$image" bash -ec '
               set -Eeuo pipefail
@@ -55,6 +56,22 @@ jobs:
               free -h
               cd /work/repo
               workspace=/work/paired-$BUILD_VARIANT
+              save_failure() {
+                local rc=$?
+                trap - EXIT
+                if test "$rc" != 0; then
+                  # Keep only bounded, known build logs; not private keys, a
+                  # complete workspace, or arbitrary generated executables.
+                  for log in extract.log clean.log control-generation.log build-7.0.0-4345-generic.log; do
+                    if test -f "$workspace/$log" && test ! -L "$workspace/$log"; then
+                      tail -c 16777216 "$workspace/$log" > "/qualification-diagnostics/$log" || true
+                    fi
+                  done
+                  chown -R "$HOST_UID:$HOST_GID" /qualification-diagnostics || true
+                fi
+                exit "$rc"
+              }
+              trap save_failure EXIT
               runuser -u builder -- env SOURCE_BUNDLE=/source-archives \
                 SOURCE_LOCK=/work/repo/build-locks/linux-7.0.0-44.44.json \
                 SOURCE_LOCK_SHA256=209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
@@ -71,6 +88,14 @@ jobs:
               cat /qualification-output/SHA256SUMS
               sha256sum /qualification-output/BUILD-PROVENANCE.json
             '
+      - name: Retain bounded diagnostic logs if compilation fails
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kernel-failure-${{ matrix.build }}
+          path: ${{ runner.temp }}/kernel-diagnostics/
+          retention-days: 3
+          if-no-files-found: ignore
       - name: Retain complete sealed output for byte comparison
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
