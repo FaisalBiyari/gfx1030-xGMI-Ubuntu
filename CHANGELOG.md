@@ -1,6 +1,24 @@
 # Changelog
 
 ## Unreleased
+- Correction 14 (in progress): replace the mutable builder source
+  acquisition with an authenticated Ubuntu 7.0.0-44.44 source archive
+  lock from snapshot 20261125T000000Z. Source qualification runs
+  49030896349 and 49031023262 downloaded, checked and extracted the
+  exact source archives. Require a fresh private workspace, clean Git
+  checkout, approved complete dependency inventory, exact toolchain
+  and explicit parallelism; no automatic APT changes or dependency
+  installation by the builder.
+- Record complete pristine/prepared source inventories and delta,
+  source-derived kernel timestamp, neutral build identity, toolchain
+  digests and complete output provenance. Preserve the five-package
+  installer manifest; compare actual output bytes and required package
+  metadata/payloads between independent builds.
+- Add source acquisition and preparation CI, synthetic regression
+  coverage and the build reproducibility guide. Actual dependency
+  environment qualification, complete patched-kernel build and paired
+  clean-room reproduction remain pending. Do not treat the historical
+  source pin as a current security baseline.
 - Correction 13: add version-bound, explicit rank-group RCCL
   correctness tests for all-reduce, all-gather, reduce-scatter and
   broadcast in INT32, FP32, FP16 and BF16, with communicator identity
