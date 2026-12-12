@@ -15,9 +15,11 @@
   installer manifest; compare actual output bytes and required package
   metadata/payloads between independent builds.
 - Add source acquisition and preparation CI, synthetic regression
-  coverage and the build reproducibility guide. Actual dependency
-  environment qualification, complete patched-kernel build and paired
-  clean-room reproduction remain pending. Do not treat the historical
+  coverage and the build reproducibility guide. The observed 412-package
+  reference closure is committed; run 49031203563 reached
+  SOURCE_PREPARATION=PASS before cancellation during cleanup. Independent
+  locked preparation comparison, complete patched-kernel build and paired
+  clean-room package reproduction remain pending. Do not treat the historical
   source pin as a current security baseline.
 - Correction 13: add version-bound, explicit rank-group RCCL
   correctness tests for all-reduce, all-gather, reduce-scatter and
