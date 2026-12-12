@@ -18,8 +18,15 @@
   coverage and the build reproducibility guide. The observed 412-package
   reference closure is committed; run 49031203563 reached
   SOURCE_PREPARATION=PASS before cancellation during cleanup. Independent
-  locked preparation comparison, complete patched-kernel build and paired
-  clean-room package reproduction remain pending. Do not treat the historical
+  run 49031579553 passed matching source/tree/delta/toolchain checks.
+- Pin all 412 binary dependency archives (600,766,878 bytes), verified
+  from authenticated indices and actual archive bytes/metadata in runs
+  49033328714 and 49033535523. Add exact shell bootstrap checksums,
+  bounded acquisition, isolated local-only dependency preparation and
+  archive-bound sealed provenance. The paired workflow requires both
+  full independently built five-package bundles and rehashes them.
+  Complete offline environment, patched-kernel compilation and paired
+  package reproduction remain outstanding. Do not treat the historical
   source pin as a current security baseline.
 - Correction 13: add version-bound, explicit rank-group RCCL
   correctness tests for all-reduce, all-gather, reduce-scatter and
