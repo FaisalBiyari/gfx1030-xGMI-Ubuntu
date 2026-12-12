@@ -44,10 +44,14 @@ def validate_plan(plan):
                    "logprob tolerance must be predeclared and bounded")
     for role in ("reference", "candidate"):
         p = plan[role]
-        common.require(isinstance(p, dict) and set(p) == {"release", "tp", "eager", "custom_all_reduce"} and
+        common.require(isinstance(p, dict) and set(p) == {"release", "tp", "eager", "custom_all_reduce", "gpus"} and
                        isinstance(p["release"], str) and 0 < len(p["release"]) <= 128 and
                        common.integer(p["tp"], 1, 16) and type(p["eager"]) is bool and
                        type(p["custom_all_reduce"]) is bool, "invalid execution profile")
+        gpus = p["gpus"]
+        common.require(isinstance(gpus, dict) and len(gpus) == p["tp"] and all(
+            common.BDF.fullmatch(bdf) and isinstance(identity, str) and common.IDENTITY.fullmatch(identity)
+            for bdf, identity in gpus.items()), "invalid profile GPU inventory")
     ref, cand = plan["reference"], plan["candidate"]
     common.require(ref["tp"] == 1 and ref["eager"] and not ref["custom_all_reduce"],
                    "reference must be single-GPU eager without custom all-reduce")
@@ -60,7 +64,7 @@ def validate_capture(plan, capture, role):
     profile = plan[role]
     common.require(isinstance(capture, dict) and set(capture) ==
                    {"schema", "role", "plan_sha256", "profile", "versions", "model_sha256",
-                    "boot_id", "device_count", "runs"}, "invalid workload capture")
+                    "boot_id", "device_count", "hip_inventory", "worker_sha256", "runs"}, "invalid workload capture")
     common.require(type(capture["schema"]) is int and capture["schema"] == 1 and
                    capture["role"] == role and capture["plan_sha256"] == digest_json(plan) and
                    capture["profile"] == profile and capture["versions"] == plan["versions"] and
@@ -69,6 +73,9 @@ def validate_capture(plan, capture, role):
         r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", capture["boot_id"]), "invalid boot ID")
     common.require(type(capture["device_count"]) is int and capture["device_count"] == profile["tp"],
                    "device count does not match approved TP")
+    common.validate_inventory(capture["hip_inventory"], profile["gpus"])
+    common.require(isinstance(capture["worker_sha256"], str) and HEX.fullmatch(capture["worker_sha256"]),
+                   "missing HIP inventory worker digest")
     runs = capture["runs"]
     common.require(isinstance(runs, list) and len(runs) == plan["repeats"], "incomplete repeat coverage")
     for run in runs:
@@ -108,6 +115,14 @@ def compare(plan, reference, candidate):
                 candidate_sha256=digest_json(candidate))
 
 
+def read_capture(path):
+    common.require(path.is_file() and 0 < path.stat().st_size <= 512*1024, "invalid capture size")
+    with path.open("rb") as stream:
+        raw = stream.read(512*1024+1)
+    common.require(len(raw) <= 512*1024, "capture too large")
+    return common.decode(raw)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", required=True, type=Path)
@@ -116,7 +131,7 @@ def main():
     parser.add_argument("--report", required=True, type=Path)
     args = parser.parse_args()
     try:
-        result = compare(*(common.read_json(p) for p in (args.plan, args.reference, args.candidate)))
+        result = compare(common.read_json(args.plan), read_capture(args.reference), read_capture(args.candidate))
         common.write_report(args.report, result)
         print("OFFLINE_OUTPUT_COMPARISON=MATCH; APPLICATION=UNVERIFIED")
         return 0
