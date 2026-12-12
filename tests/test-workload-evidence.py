@@ -137,6 +137,49 @@ class Workload(unittest.TestCase):
             logprobs=[{i:NS(logprob=-0.5)} for i in range(self.plan["max_tokens"])],
             finish_reason="length")]) for p in self.plan["prompts"]]
 
+    def test_capture_supervisor_and_identity_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"plan.json"
+            path.write_text(json.dumps(self.plan))
+            observed=observations(self.plan,"candidate")
+            def result(*args,**kwargs):
+                return dict(versions=self.plan["versions"],records=records(self.plan))
+            with patch.dict(os.environ,{},clear=True), patch.object(c,"model_manifest"), \
+                 patch.object(c,"observe",return_value=observed), \
+                 patch.object(c.common,"run_worker",side_effect=result):
+                actual=c.capture(self.plan,path,"candidate",Path("worker"),Path("model"),Path("manifest"),30)
+                self.assertEqual(actual["runs"],[records(self.plan)]*self.plan["repeats"])
+                self.assertEqual(actual["hip_inventory"],observed["hip_inventory"])
+            drift=dict(observed,boot_id=self.ref["boot_id"])
+            with patch.dict(os.environ,{},clear=True), patch.object(c,"model_manifest"), \
+                 patch.object(c,"observe",side_effect=[observed,drift]), \
+                 patch.object(c.common,"run_worker") as worker:
+                with self.assertRaisesRegex(ValueError,"identity drift"):
+                    c.capture(self.plan,path,"candidate",Path("worker"),Path("model"),Path("manifest"),30)
+                worker.assert_not_called()
+
+    def test_vllm_api_contract_with_mocked_modules(self):
+        p=self.plan["candidate"]
+        cfg=NS(parallel_config=NS(tensor_parallel_size=p["tp"],disable_custom_all_reduce=True),
+               model_config=NS(enforce_eager=True))
+        engine=NS(llm_engine=NS(vllm_config=cfg),generate=lambda prompts,params,use_tqdm:self.outputs())
+        from unittest.mock import Mock
+        llm=Mock(return_value=engine)
+        params=Mock(return_value="sampling")
+        vllm=NS(__version__=self.plan["versions"]["vllm"],LLM=llm,SamplingParams=params)
+        torch=NS(__version__=self.plan["versions"]["torch"],version=NS(hip=self.plan["versions"]["hip"]))
+        inputs=NS(TokensPrompt=lambda **kw:kw)
+        with patch.dict(sys.modules,{"vllm":vllm,"torch":torch,"vllm.inputs":inputs}):
+            actual=c.child(self.plan,"candidate",Path("/approved/model"))
+            self.assertEqual(actual["records"],records(self.plan))
+            self.assertFalse(llm.call_args.kwargs["trust_remote_code"])
+            self.assertEqual(llm.call_args.kwargs["load_format"],"safetensors")
+            self.assertTrue(llm.call_args.kwargs["disable_custom_all_reduce"])
+            self.assertEqual(params.call_args.kwargs["temperature"],0)
+            cfg.parallel_config.tensor_parallel_size=1
+            with self.assertRaisesRegex(ValueError,"engine configuration differs"):
+                c.child(self.plan,"candidate",Path("/approved/model"))
+
     def test_extract_outputs(self):
         self.assertEqual(c.extract_outputs(self.outputs(),self.plan["prompts"],self.plan["max_tokens"]),
                          records(self.plan))
