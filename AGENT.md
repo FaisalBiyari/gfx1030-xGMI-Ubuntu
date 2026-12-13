@@ -47,8 +47,13 @@ addresses, or paths appear here.
   master and dpkg changelogs; preserve timestamp, require exact custom
   version and verify the actual common-header archive before compiling
   the remaining packages. Never rename a wrong-version archive.
-  Revised prepared-tree and delta reference hashes must be independently
-  requalified. Full-build probe now uses archive-bound offline inputs.
+  Runs 49071658564 and 49071648653 independently reproduced all four
+  revised preparation hashes. Run 49071648653 generated the exact
+  corrected common-header archive and passed payload/identity checks.
+  The revised reference is pinned in build-locks/prepared-source.SHA256SUMS;
+  canonical ABI 4345 full builds require it before compilation.
+  Full-build probe 49072867170 uses archive-bound offline inputs;
+  no completed sealed full build is yet claimed.
   Run 49071684726 passed 193 Python methods and both C++ reference tests.
   Public CI must not upload unqualified binaries or full diagnostics.
   Paired runners each rehash their actual five-package bundle and
