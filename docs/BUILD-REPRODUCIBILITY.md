@@ -326,12 +326,24 @@ passed 193 Python tests plus both C++ reference tests.
 
 The preparation hashes necessarily change for the intentional
 changelog correction; preserve the earlier matching preparation
-evidence as historical. The revised prepared tree and delta require
-a newly observed and independently matched reference. The revised
-single full-build probe uses the same verified archive acquisition
-and offline environment as the paired workflow; on a public repository
-it retains only minimal hash evidence, not raw binary artifacts.
-A successful real common-header repair probe, a sealed full build
+evidence as historical. Runs 49071658564 and 49071648653 reproduced
+identical revised pristine/prepared trees, transformation delta and
+toolchain hashes in separate environments. The latter also generated
+the exact custom-version common-header archive and passed metadata
+and required payload validation (COMMON_HEADER_PROBE=PASS).
+The four revised fingerprints are pinned in
+[prepared-source.SHA256SUMS](../build-locks/prepared-source.SHA256SUMS).
+The canonical ABI 4345 full builder checks this reference before
+compilation; other development ABIs have different preparation
+fingerprints and are not covered by that canonical reference.
+Preparation-only runs may establish a new reference after a reviewed
+source change; update the reference only with independently matched
+observations and review the associated regression expectations.
+
+The revised single full-build probe 49072867170 uses the same verified
+archive acquisition and offline environment as the paired workflow.
+On a public repository it retains only minimal hash evidence, not raw
+binary artifacts. It has been launched; a completed sealed full build
 and paired reproduction remain required.
 
 The [paired offline build workflow](../.github/workflows/kernel-paired-build.yml)
