@@ -21,7 +21,9 @@ Resizable BAR. This kernel restores both:
 Historical v1.0.0–v1.3.0 binaries do not contain these changes.
 Their complete corresponding-source evidence has not yet been verified,
 and their installation guidance is superseded. Do not use them for new
-installations. See [licensing and release qualification](docs/LICENSING-QUALIFICATION.md).
+installations. The v1.2.0 modules archive also fails its published
+checksum manifest (independently confirmed). See
+[licensing and release qualification](docs/LICENSING-QUALIFICATION.md).
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
 the [XGMI](docs/XGMI-QUALIFICATION.md), [PCI](docs/PCI-QUALIFICATION.md) and
