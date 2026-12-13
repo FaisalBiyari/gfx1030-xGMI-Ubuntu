@@ -10,6 +10,7 @@ on:
       - 'scripts/install-locked-build-dependencies.sh'
       - 'scripts/fetch-locked-build-inputs.sh'
       - 'scripts/build_inputs.py'
+      - 'scripts/build_changelog.py'
       - 'scripts/dependency_archives.py'
       - 'tests/test-dependency-archives.py'
       - 'scripts/build_provenance.py'
@@ -64,7 +65,7 @@ jobs:
           bash -n scripts/prepare-build-container.sh
           bash -n scripts/install-locked-build-dependencies.sh
           bash -n scripts/fetch-locked-build-inputs.sh
-          python3 -m py_compile scripts/build_inputs.py scripts/build_provenance.py tests/test-build-reproducibility.py scripts/diagnose-package-differences.py scripts/build_ci_evidence.py
+          python3 -m py_compile scripts/build_inputs.py scripts/build_changelog.py scripts/build_provenance.py tests/test-build-reproducibility.py scripts/diagnose-package-differences.py scripts/build_ci_evidence.py
           python3 tests/test-build-reproducibility.py
           python3 -m py_compile scripts/dependency_archives.py tests/test-dependency-archives.py
           python3 tests/test-dependency-archives.py
