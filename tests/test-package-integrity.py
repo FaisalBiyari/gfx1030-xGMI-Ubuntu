@@ -57,6 +57,7 @@ class Integrity(unittest.TestCase):
             elif pkg == 'linux-headers-' + KREL:
                 files['usr/src/' + pkg + '/include/config/kernel.release'] = KREL + '\n'
                 files['usr/src/' + pkg + '/Module.symvers'] = 'synthetic symbols'
+                files['usr/src/' + pkg + '/.config'] = config
             elif pkg == 'linux-headers-' + KREL.removesuffix('-generic'):
                 files['usr/src/' + pkg + '/include/linux/module.h'] = 'synthetic header'
             else:
