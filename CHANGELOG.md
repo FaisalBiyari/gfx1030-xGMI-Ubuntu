@@ -1,6 +1,20 @@
 # Changelog
 
 ## Unreleased
+- Correction 14: run 49072867170 compiled the kernel and collected all
+  five exact archives but failed Rust payload validation. Pinned
+  packaging rule and actual archive investigation corrected the
+  verifier's directory assumption; require all 32 observed Rust
+  members, and report all failed packages together. Run 49120190904
+  verified the corrected Rust payload rules on all four historical
+  archives. Launch corrected full-build probe 49120480862.
+- Correction 15: run 49083548572 matched 70,272 actual common-header
+  files and all four per-ABI configuration pairs. Record evidence.
+  Add structural source-distribution gate for future binaries with
+  exact source archives, Git tree, package configs and independent
+  approved review/provenance digests. No actual distribution approved.
+  Run 49120367443 passed 204 Python tests and two C++ reference tests.
+  Keep all historical releases, assets and manifests unchanged.
 - Correction 15: independently download/hash all 29 historical assets
   (920,305,369 bytes), verify all 21 Debian control identities, and
   inventory notice/configuration files without installing packages.
