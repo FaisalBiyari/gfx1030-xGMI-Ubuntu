@@ -82,6 +82,31 @@ records the observed GitHub release IDs, tag commits, asset IDs, sizes
 and GitHub-reported SHA-256 digests. It is metadata, not a download,
 payload audit, proof of authenticity, or proof of source correspondence.
 
+The subsequent [historical package inspection](../release-audit/historical-package-inspection.json)
+records successful runs 49077710482 and 49077971613. Both independently
+downloaded all 29 assets (920,305,369 bytes), checked sizes and SHA-256
+against the inventory, verified all 21 Debian control identities and
+streamed both control and payload archives without extracting them or
+running their scripts. All 21 packages contain regular files whose names
+indicate license/copyright notices. Generic headers and modules packages
+contain configuration files for all four ABIs. Notice contents, buildinfo
+completeness, licensing conclusions and source correspondence still require
+review. This is not a package safety or install qualification.
+
+**v1.2.0 manifest discrepancy (confirmed twice):**
+`linux-modules-7.0.0-4145-generic_7.0.0-44.44_amd64.deb`.
+
+- Published SHA-256: `937bdc1e969a15fd50c863f29ce3d1125c590f6fb9f2534800e5471f0188aaab`
+- Actual archive SHA-256: `0f909159bd277cea83ee66133786ad8dce3809eaa935ec6532bdc6f488f41f85`
+
+The actual bytes match the GitHub-reported digest but not the release's
+own manifest. The other 20 Debian archives match their release manifests.
+The audit workflow passing means the inspection completed, not that all
+release manifests passed. The cause of the mismatch is not established;
+do not infer tampering or merely overwrite the historical checksum.
+Preserve and investigate both records and suspend recommendation of
+the affected binary. No historical release asset has been changed.
+
 | Tag | ABI | Debian archives | Other assets | Tag commit |
 | --- | --- | ---: | ---: | --- |
 | v1.0.0 | 4044 | 6 | 2 | dc31e136ac23ab25d94e28eccf7b1d597343b970 |
@@ -130,6 +155,20 @@ the distributed files. Record differences and unresolved inputs.
 A reconstruction using today's corrected scripts is not evidence of
 what produced an earlier release.
 
+The new [historical reconstruction workflow](../.github/workflows/historical-source.yml)
+uses the three verified Ubuntu source archives and the four pinned tag
+commits, stages exact historical checksummed patches, applies the ten
+original upstream commits in order, and reproduces the recorded inline
+PCI alignment, master-only changelog and (where applicable) neutral
+build-identity edits. It never executes a legacy installer or builder.
+The resulting source tree and delta are candidate evidence only: strict
+patch application can reveal historical drift; generated control,
+actual build configuration, post-build repacking and binary
+correspondence are not established. Workflow 49077910927 exercises
+this reconstruction without publishing raw source or binary artifacts.
+Retain recovered original build evidence and compare it before offering
+any candidate as corresponding source.
+
 For future binaries, retain the verified base source archives and
 complete prepared source, repository commit, all scripts/configuration,
 license notices and build evidence before sealing the distribution.
@@ -142,10 +181,11 @@ hardware qualification as separate gates.
 
 ## Current gates
 
-- Done: historical release/tag and reported asset identity inventory;
-  upstream patch author and subject metadata verification.
-- Open: full third-party origin and per-file license review, exact
-  historical source reconstruction, independent binary payload audit,
+- Done: historical tag/asset identity inventory, independent byte and
+  Debian identity inspection of all 29 assets and 21 packages, notice
+  filename inventory, and upstream patch author/subject metadata checks.
+- Open: v1.2.0 manifest remediation, exact historical source
+  correspondence, actual notice content and third-party origin review,
   source-delivery compliance remediation, and enforceable new-release
   corresponding-source publication gate.
 - No new binary release is authorized by this document.
