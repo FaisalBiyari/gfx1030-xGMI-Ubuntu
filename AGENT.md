@@ -24,7 +24,16 @@ addresses, or paths appear here.
   reconstruction uses pinned tag patches and verified Ubuntu source
   without executing historical scripts. Actual build configuration,
   generated packaging, repacking, original notice contents and source
-  correspondence remain open. No publication is authorized.
+  correspondence remain open. No new binary publication is authorized.
+- Maintainer direction 2026-12-13: keep all existing historical binaries
+  publicly available. Do not suspend, delete, replace or republish them,
+  alter historical manifests or move tags during correction work.
+  Preserve warnings and pursue source-delivery remediation.
+  Run 49077910927 reconstructed all four historical patch-layer
+  candidates; six regression tests passed. Evidence is recorded in
+  release-audit/historical-source-candidates.json. The extended
+  read-only correlation compares actual common-header bytes and exact
+  kernel configuration fingerprints, not binary build correspondence.
 
 ### Development build recipe
 
