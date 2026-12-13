@@ -343,8 +343,24 @@ observations and review the associated regression expectations.
 The revised single full-build probe 49072867170 uses the same verified
 archive acquisition and offline environment as the paired workflow.
 On a public repository it retains only minimal hash evidence, not raw
-binary artifacts. It has been launched; a completed sealed full build
-and paired reproduction remain required.
+binary artifacts. Run 49072867170 completed the kernel build and
+collected all five expected custom-version packages, but failed sealing
+because the Rust payload verifier assumed an incorrect archive layout.
+Run 49119976920 inspected actual historical archives and the pinned
+Ubuntu packaging rules. Rust payloads are installed in
+usr/src/linux-lib-rust-<kernel release>/rust/, and the kernel Rust
+metadata is represented by .rmeta and .o files rather than a kernel
+.rlib. Require all 32 observed regular Rust members, including generated
+bindings, objects, metadata and macro dependencies; permit only the
+observed empty exports_bindings_generated.h. Run 49120190904 passed the
+corrected Rust payload verifier on all four actual historical Rust
+packages without making them eligible for installation. Final bundle
+validation now reports defects in all five packages rather than stopping
+at the first failing archive. Run 49120367443 passed 204 Python tests
+and both C++ reference tests.
+
+The corrected full-build probe 49120480862 has been launched.
+A completed sealed full build and paired reproduction remain required.
 
 The [paired offline build workflow](../.github/workflows/kernel-paired-build.yml)
 uses two independent runners, different workspace paths, identical
