@@ -31,9 +31,16 @@
   failure logs and read-only package member difference diagnostics;
   these do not waive strict package byte equality. Regression run
   49035274471 passed 182 Python methods plus two C++ reference tests.
-  Full patched-kernel compilation and paired package reproduction
-  remain outstanding. Do not treat the historical
-  source pin as a current security baseline.
+  Full-build probe 49033507427 returned a successful kernel build
+  command but failed exact common-header package collection; no sealed
+  bundle was retained. Add a targeted pinned-source packaging probe.
+- Public build workflows withhold unqualified binary bundles and full
+  diagnostic artifacts. Independently rehash actual packages on each
+  runner and compare strict allowlisted hash-and-size evidence; retain
+  raw-archive comparison for private qualification. Run 49070455774
+  passed 186 Python methods plus both C++ reference tests.
+  Full sealed build and paired package reproduction remain outstanding.
+  Do not treat the historical source pin as a current security baseline.
 - Correction 13: add version-bound, explicit rank-group RCCL
   correctness tests for all-reduce, all-gather, reduce-scatter and
   broadcast in INT32, FP32, FP16 and BF16, with communicator identity
