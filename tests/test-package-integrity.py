@@ -39,7 +39,7 @@ class Integrity(unittest.TestCase):
         cls.work.cleanup()
 
     @classmethod
-    def make_deb(cls, path, pkg, arch, version, config=CONFIG, depends='', omit=None):
+    def make_deb(cls, path, pkg, arch, version, config=CONFIG, depends='', omit=None, rust_layout=None):
         with tempfile.TemporaryDirectory(dir=cls.root) as tmp:
             root = Path(tmp)
             (root / 'DEBIAN').mkdir()
@@ -60,7 +60,11 @@ class Integrity(unittest.TestCase):
             elif pkg == 'linux-headers-' + KREL.removesuffix('-generic'):
                 files['usr/src/' + pkg + '/include/linux/module.h'] = 'synthetic header'
             else:
-                files['usr/src/linux-headers-' + KREL + '/rust/libkernel.rlib'] = 'synthetic Rust library'
+                prefix = 'usr/src/' + pkg + '/rust/'
+                files.update({prefix + rel: ('' if 'rust:' + rel == p.RUST_EMPTY_ALLOWED else 'synthetic Rust build member')
+                              for rel in p.RUST_PAYLOAD})
+                if rust_layout is not None:
+                    files = rust_layout
             for name, value in files.items():
                 if omit and omit in name:
                     continue
@@ -158,6 +162,34 @@ class Integrity(unittest.TestCase):
             with tempfile.TemporaryDirectory(dir=self.root) as stage, self.assertRaises(ValueError):
                 p.stage_bundle(self.src, Path(stage), ABI, self.reseal())
             shutil.copyfile(self.good / name, self.src / name)
+
+    def test_exact_rust_layout_and_required_members(self):
+        name, (pkg, arch) = next((n, v) for n, v in EXPECTED.items() if v[0].startswith('linux-lib-rust-'))
+        path=self.src/name
+        p.payload(path,pkg,KREL)
+        prefix='usr/src/'+pkg+'/rust/'
+        complete={prefix+rel: ('' if 'rust:'+rel==p.RUST_EMPTY_ALLOWED else 'fixture')
+                  for rel in p.RUST_PAYLOAD}
+        for rel in ('libkernel.rmeta','core.o','libmacros.so','bindings/bindings_generated.rs',
+                    'libsyn.rlib','exports_bindings_generated.h'):
+            files=dict(complete)
+            files.pop(prefix+rel)
+            self.make_deb(path,pkg,arch,VERSION,rust_layout=files)
+            with self.subTest(missing=rel),self.assertRaises(ValueError):
+                p.payload(path,pkg,KREL)
+        files=dict(complete)
+        files[prefix+'libkernel.rmeta']=''
+        self.make_deb(path,pkg,arch,VERSION,rust_layout=files)
+        with self.assertRaises(ValueError): p.payload(path,pkg,KREL)
+
+    def test_wrong_rust_abi_or_directory_refused(self):
+        name,(pkg,arch)=next((n,v) for n,v in EXPECTED.items() if v[0].startswith('linux-lib-rust-'))
+        path=self.src/name
+        for prefix in ('usr/src/linux-headers-'+KREL+'/rust/',
+                       'usr/src/linux-lib-rust-7.0.0-4344-generic/rust/'):
+            files={prefix+rel:'fixture' for rel in p.RUST_PAYLOAD}
+            self.make_deb(path,pkg,arch,VERSION,rust_layout=files)
+            with self.assertRaises(ValueError): p.payload(path,pkg,KREL)
 
     def test_abi_boundaries(self):
         for abi in ('4344', '44', '9999', '4345;bad', '04345'):
