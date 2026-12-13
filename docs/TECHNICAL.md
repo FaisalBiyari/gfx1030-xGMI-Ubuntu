@@ -520,5 +520,10 @@ stock Debian version 7.0.0-44.44. The revised builder synchronizes the
 master and active dpkg changelogs before generating control, preserving
 the source timestamp, verifies all five expected control packages,
 then validates the actual common-header archive before full compilation.
-The changed preparation hashes require new independent qualification.
+Runs 49071658564 and 49071648653 reproduced all four revised
+preparation hashes, now pinned in build-locks/prepared-source.SHA256SUMS.
+Run 49071648653 produced and validated the correct common-header
+archive including its custom Debian version and required payload.
+The canonical full builder checks the pinned preparation hashes before
+compilation. Full-build probe 49072867170 has been launched.
 Full sealed build and paired clean-room reproduction remain unqualified.
