@@ -71,6 +71,27 @@ Local changes are distinguished from upstream commits:
   been retrieved and verified. Do not assume that the toolbox's other
   scripts or documentation can be relicensed as GPLv2-only.
 
+The repository's own path history was also reviewed. Earliest visible
+commits for each local patch or script are recorded below; these establish
+repository introduction, not original authorship or proof of external
+license permission.
+
+| Path within patches/suite | First visible commit |
+| --- | --- |
+| iflb-xgmi-hive.patch | dc31e136ac23ab25d94e28eccf7b1d597343b970 |
+| MacPro2019LocalAI-AllInOne-v07.sh | dc31e136ac23ab25d94e28eccf7b1d597343b970 |
+| v620-powercap-min-120W.patch | 7a90e0e2f5369b71be576312d1bc15ddd0626e41 |
+| p2pdma-vm-guest.patch | 248070b7f6f569b3b99e7cfe8925ce91a8b57a83 |
+| p2pdma-bare-force.patch | 6dc33255f468fecd5139c96d9d3784fc35aa6149 |
+| pci-child-window-align.patch | 14b0b49d22a3f4f2b64e994376651cee2a6c7212 |
+
+The visible V620 toolbox README contains the original historical
+function and PCI identity conditions; the hunk metadata differs.
+The originating patch file and per-file NOTICE remained inaccessible
+through both GitHub and public web retrieval on 2026-12-13. Preserve
+the existing attribution and obtain those exact notices and revision
+before treating external provenance as complete.
+
 Do not invent copyright holders or sign-offs. Add precise SPDX notices
 to project-owned files only after reviewing provenance and authority.
 Preserve any different terms on incorporated material.
@@ -186,6 +207,42 @@ terms. The correlation implementation does not recover the full
 historical build workspace, generated packaging or repack history.
 Retain recovered original build evidence and compare it before offering
 any candidate as corresponding source.
+
+### Retrieve and reconstruct a historical source candidate
+
+The public repository and authenticated Ubuntu snapshot already make
+the candidate inputs retrievable. On a disposable Ubuntu 26.04 amd64
+environment with git, Python 3, curl and dpkg-dev, use a clean clone
+including all historical tags. Run the following from its root.
+The acquisition directory and reconstruction workspace must not exist.
+
+~~~bash
+mkdir -m 700 "$HOME/gfx1030-historical-base"
+for f in linux_7.0.0-44.44.dsc linux_7.0.0-44.44.diff.gz linux_7.0.0.orig.tar.gz; do
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --max-filesize 255000000 --retry 2 --max-time 600 \
+    "https://snapshot.ubuntu.com/ubuntu/20261125T000000Z/pool/main/l/linux/$f" \
+    --output "$HOME/gfx1030-historical-base/$f" || exit 1
+done
+python3 scripts/build_inputs.py verify-source \
+  --lock build-locks/linux-7.0.0-44.44.json \
+  --sha256 209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
+  --bundle "$HOME/gfx1030-historical-base" || exit 1
+python3 scripts/reconstruct-historical-source.py --repo "$PWD" \
+  --bundle "$HOME/gfx1030-historical-base" --tag v1.3.0 \
+  --workspace "$HOME/gfx1030-source-candidate-v1.3.0"
+~~~
+
+Select v1.0.0, v1.1.0, v1.2.0 or v1.3.0 and a distinct new
+workspace for each candidate. The complete reconstructed tree is under
+the workspace's linux/ directory. Compare the recorded candidate tree
+and delta fingerprints against the checked-in evidence. A different
+dpkg-source or filesystem environment can change inventory metadata;
+investigate differences rather than waive them. Do not build, install
+or boot the historical candidate as part of this retrieval procedure.
+This is source-candidate access, not a declaration that GPL section 3
+has been satisfied. The exact historical build inputs and licensing
+review still need to be completed.
 
 For future binaries, retain the verified base source archives and
 complete prepared source, repository commit, all scripts/configuration,
