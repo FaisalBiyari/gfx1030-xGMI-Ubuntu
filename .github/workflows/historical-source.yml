@@ -1,0 +1,60 @@
+name: Historical source candidate reconstruction
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/historical-source.yml'
+      - 'scripts/reconstruct-historical-source.py'
+      - 'tests/test-historical-source.py'
+      - 'build-locks/linux-7.0.0-44.44.json'
+permissions:
+  contents: read
+concurrency:
+  group: historical-source-candidates
+  cancel-in-progress: true
+jobs:
+  reconstruct:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test historical tag and transformation handling
+        run: |
+          set -Eeuo pipefail
+          python3 -m py_compile scripts/reconstruct-historical-source.py tests/test-historical-source.py
+          python3 tests/test-historical-source.py
+      - name: Acquire exact authenticated-source-lock archive bytes
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/historical-base"
+          for f in linux_7.0.0-44.44.dsc linux_7.0.0-44.44.diff.gz linux_7.0.0.orig.tar.gz; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --max-filesize 255000000 --retry 2 --max-time 600 \
+              "https://snapshot.ubuntu.com/ubuntu/20261125T000000Z/pool/main/l/linux/$f" \
+              --output "$RUNNER_TEMP/historical-base/$f"
+          done
+          python3 scripts/build_inputs.py verify-source \
+            --lock build-locks/linux-7.0.0-44.44.json \
+            --sha256 209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
+            --bundle "$RUNNER_TEMP/historical-base"
+      - name: Reconstruct all four historical patch-layer candidates
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export LC_ALL=C TZ=UTC
+          umask 022
+          rc=0
+          for tag in v1.0.0 v1.1.0 v1.2.0 v1.3.0; do
+            work="$RUNNER_TEMP/source-candidate-$tag"
+            python3 scripts/reconstruct-historical-source.py --repo "$PWD" \
+              --bundle "$RUNNER_TEMP/historical-base" --tag "$tag" \
+              --workspace "$work" || rc=1
+            # Ephemeral runner-owned path, never a host source directory.
+            rm -rf -- "$work"
+          done
+          test "$rc" = 0
+          echo 'HISTORICAL_CANDIDATES=RECONSTRUCTED; SOURCE_CORRESPONDENCE=UNVERIFIED'
