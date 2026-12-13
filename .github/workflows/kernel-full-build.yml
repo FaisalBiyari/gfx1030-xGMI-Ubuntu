@@ -68,7 +68,8 @@ jobs:
               sha256sum /qualification-output/BUILD-PROVENANCE.json
               echo "FULL_KERNEL_BUILD=PASS; BIT_REPRODUCIBILITY=NOT_TESTED; HARDWARE=NOT_TESTED"
             '
-      - name: Retain private qualification output temporarily
+      - name: Retain qualification output only in a private repository
+        if: github.event.repository.private == true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: kernel-build-probe-${{ github.sha }}
