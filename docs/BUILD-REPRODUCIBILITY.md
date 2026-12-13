@@ -297,27 +297,41 @@ its exact cause. The report bounds example lists, is created privately
 outside the input bundles, and returns 0 for MATCH, 2 for DIFFERENT or
 1 for invalid evidence. It is diagnostic only; the original strict
 paired qualification remains failed on any byte difference. The paired
-workflow attempts to retain this private report for three days after
-a failed comparison. Review it before public sharing.
+workflow retains this report only when the repository is private.
+Review it before public sharing.
 
 The [full patched kernel build probe](../.github/workflows/kernel-full-build.yml)
 is explicitly triggered and uses a version-locked environment prepared
 from the authenticated snapshot, then compiles without networking.
-Run 49033507427 has been started; no completed compilation result is
-yet claimed. It is not archive-bound paired qualification.
+Run 49033507427 finished with a successful kernel build command, but
+package collection failed because the exact common-header archive
+candidate count was not one. The expected five-package bundle was
+not sealed and no binary artifact was retained. Do not infer complete
+kernel packaging or compilation qualification from the make exit
+status alone. The targeted common-header probe inspects the pinned
+Ubuntu rules and generated package names before another expensive
+full build. It is not archive-bound paired qualification.
 
 The [paired offline build workflow](../.github/workflows/kernel-paired-build.yml)
-is separately and explicitly triggered only after the offline environment
-and full build path are qualified. It uses two independent runners,
-different workspace paths, identical job counts, reviewed repository
-commit and read-only verified inputs. It retains both actual sealed
-bundles temporarily (three days) and independently rehashes and compares
-them. Do not run expensive full-build jobs on every commit.
-The paired workflow is implemented but has not yet executed the two
-full builds. Failed compilation retains only bounded known diagnostic
-logs for three days, separately from successful sealed outputs.
-No complete source tree, signing key, or arbitrary generated
-executable is uploaded as a failure diagnostic. Complete compilation, paired package reproduction, actual
-boot and hardware qualification remain outstanding. Retain exact
-evidence and never claim bit-for-bit reproducibility until both actual
-builds and comparison pass.
+uses two independent runners, different workspace paths, identical
+job counts, reviewed commit and read-only verified inputs.
+On a public repository, raw binary bundles and full failure
+diagnostics are not uploaded. Each runner independently rehashes
+and validates its actual five-package output and emits only a
+strict, bounded hash-and-size record via scripts/build_ci_evidence.py.
+The comparison job checks exact commit, ABI, canonical lock digests,
+toolchain and source fingerprints and every expected package hash
+and size. PAIRED_KERNEL_HASHES=MATCH would establish agreement of
+the independent runners' rehashed evidence; it does not constitute
+a third party rehash of both raw archives or signed attestation.
+The public evidence contains no arbitrary paths or full inventories.
+
+In a private repository, both sealed bundles can instead be retained
+for three days for an independent raw-archive rehash and semantic
+difference diagnosis. For independent private qualification outside
+GitHub, use the direct directory comparator described above.
+Do not run expensive full builds on every commit. No complete
+source tree, signing key or arbitrary executable is uploaded as
+a failure diagnostic. No successful sealed full build or completed
+paired reproduction is yet established. Boot and hardware
+qualification remain separate gates.
