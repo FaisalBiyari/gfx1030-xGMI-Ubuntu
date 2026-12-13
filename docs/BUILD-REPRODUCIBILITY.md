@@ -301,16 +301,38 @@ workflow retains this report only when the repository is private.
 Review it before public sharing.
 
 The [full patched kernel build probe](../.github/workflows/kernel-full-build.yml)
-is explicitly triggered and uses a version-locked environment prepared
-from the authenticated snapshot, then compiles without networking.
+is explicitly triggered. The original run used a version-locked
+environment prepared from the authenticated snapshot, with offline
+compilation; the revised workflow uses verified binary archives.
 Run 49033507427 finished with a successful kernel build command, but
 package collection failed because the exact common-header archive
 candidate count was not one. The expected five-package bundle was
-not sealed and no binary artifact was retained. Do not infer complete
-kernel packaging or compilation qualification from the make exit
-status alone. The targeted common-header probe inspects the pinned
-Ubuntu rules and generated package names before another expensive
-full build. It is not archive-bound paired qualification.
+not sealed and no binary artifact was retained. Successful targeted
+probe 49070336528 generated linux-headers-7.0.0-4345 with architecture
+all but Debian version 7.0.0-44.44 rather than the approved custom
+version. The original builder edited debian.master/changelog while
+the dpkg-facing debian/changelog retained the stock version.
+
+The corrected builder synchronizes both changelogs from the exact
+pinned source version, checks source identity and original timestamp,
+and verifies the default dpkg changelog after control regeneration.
+All five expected control package names are required. It builds the
+common headers first and validates their exact archive name, control
+identity and required payload before invoking binary-generic and
+binary-perarch. Recheck versions after compilation; never rename a
+stock-version package to conceal incorrect metadata. Collection failure
+prints observed archive names and counts. Regression run 49071684726
+passed 193 Python tests plus both C++ reference tests.
+
+The preparation hashes necessarily change for the intentional
+changelog correction; preserve the earlier matching preparation
+evidence as historical. The revised prepared tree and delta require
+a newly observed and independently matched reference. The revised
+single full-build probe uses the same verified archive acquisition
+and offline environment as the paired workflow; on a public repository
+it retains only minimal hash evidence, not raw binary artifacts.
+A successful real common-header repair probe, a sealed full build
+and paired reproduction remain required.
 
 The [paired offline build workflow](../.github/workflows/kernel-paired-build.yml)
 uses two independent runners, different workspace paths, identical
