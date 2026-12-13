@@ -66,4 +66,21 @@ jobs:
                 "1c244959bf51e505884fa8bd8e1a2a784fa1139eb1650174a52aaa0f0a183bed  SOURCE-DELTA.json" \
                 "dddc6e867282abb17f34108ec7fbcf52a4892e9305dfb23627b35bbb81686813  TOOLCHAIN.json" | sha256sum -c -
               echo "OFFLINE_ARCHIVE_BOUND_PREPARATION=MATCH; KERNEL_BUILD=NOT_TESTED"
+              # Probe the failed common-header package separately before another
+              # expensive full compile. Print the exact pinned packaging rules
+              # and actual output locations, not guessed package names.
+              cd /work/locked-offline-preparation/src/linux
+              grep -n -E "binary-headers|do_common_headers_indep|headers_pkg_name|hdrs_pkg_name|dh_builddeb|DESTDIR" debian/rules.d/3-binary-indep.mk debian/rules.d/0-common-vars.mk || true
+              awk "/^Package: linux-headers-7.0.0-4345$/,/^$/" debian/control
+              runuser -u builder -- env LC_ALL=C TZ=UTC HOME=/work/locked-offline-preparation/home \
+                SOURCE_DATE_EPOCH=1793928211 DEB_BUILD_OPTIONS=parallel=4 \
+                fakeroot debian/rules binary-headers do_linux_main_modules_depends=false \
+                > /tmp/common-header-probe.log 2>&1 || { tail -60 /tmp/common-header-probe.log; exit 1; }
+              tail -30 /tmp/common-header-probe.log
+              find /work/locked-offline-preparation -type f -name "*.deb" -printf "%P\n" | sort
+              find /work/locked-offline-preparation -type f -name "*.deb" -print0 | while IFS= read -r -d "" package; do
+                printf "%s\n" "$package"
+                dpkg-deb -f "$package" Package Version Architecture
+              done
+              echo COMMON_HEADER_PROBE=COMPLETE
             '
