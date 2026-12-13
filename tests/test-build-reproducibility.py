@@ -16,6 +16,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts"))
 import build_inputs as b
 import build_provenance as p
+import build_ci_evidence as ci
 import package_integrity as k
 
 SNAPSHOT="20261125T000000Z"
@@ -181,6 +182,48 @@ class Provenance(unittest.TestCase):
         legacy=p.verify(self.fixture("legacy"))
         with self.assertRaises(ValueError): p.compare(legacy,legacy,require_archive_lock=True)
         with self.assertRaises(ValueError): p.compare(left,legacy)
+
+    def public_fixture(self,name,mutation=False):
+        out=self.fixture(name,mutation=mutation,archive_lock=True)
+        shutil.copyfile(ROOT/"build-locks/linux-7.0.0-44.44.json",out/"SOURCE-LOCK.json")
+        (out/"BUILD-PROVENANCE.json").unlink()
+        p.seal(out,b.digest(out/"SOURCE-LOCK.json"),b.digest(out/"DEPENDENCY-LOCK.json"),
+               b.digest(out/"SOURCE-TREE-PREPARED.json"),b.digest(out/"SOURCE-DELTA.json"),
+               b.digest(out/"TOOLCHAIN.json"),"a"*40,1793928211,4,"4345")
+        return out
+
+    def test_public_evidence_only_exact_hashes(self):
+        left=ci.make_evidence(self.public_fixture("a"),ROOT,"a"*40,"a")
+        right=ci.make_evidence(self.public_fixture("b"),ROOT,"a"*40,"b")
+        self.assertEqual(set(left),set(ci.FIELDS)|{"schema","variant","archive_lock_sha256","packages"})
+        result=ci.compare(left,right,ROOT,"a"*40)
+        self.assertEqual(result["status"],"MATCH")
+        self.assertEqual(result["cross_runner_raw_archive_rehash"],"NOT_PERFORMED")
+        self.assertEqual(len(result["packages"]),5)
+        self.assertNotIn(str(self.root),json.dumps(left))
+
+    def test_public_evidence_rejects_changed_package_bytes(self):
+        left=ci.make_evidence(self.public_fixture("a"),ROOT,"a"*40,"a")
+        right=ci.make_evidence(self.public_fixture("b",mutation=True),ROOT,"a"*40,"b")
+        with self.assertRaises(ValueError): ci.compare(left,right,ROOT,"a"*40)
+
+    def test_public_evidence_requires_actual_validated_bundle(self):
+        out=self.public_fixture("a")
+        next(out.glob("*.deb")).write_bytes(b"corrupted")
+        with self.assertRaises(ValueError): ci.make_evidence(out,ROOT,"a"*40,"a")
+        with self.assertRaises(ValueError):
+            ci.make_evidence(self.fixture("legacy"),ROOT,"a"*40,"a")
+
+    def test_public_evidence_refuses_extra_fields_or_wrong_identity(self):
+        record=ci.make_evidence(self.public_fixture("a"),ROOT,"a"*40,"a")
+        for field,value in (("private_path","/private"),("variant","b"),("jobs",True),
+                            ("archive_lock_sha256","f"*64),("repo_commit","f"*40)):
+            invalid=dict(record,**{field:value})
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                ci.validate(invalid,ROOT,"a"*40,"a")
+        invalid=copy.deepcopy(record)
+        invalid["packages"].pop(next(iter(invalid["packages"])))
+        with self.assertRaises(ValueError): ci.validate(invalid,ROOT,"a"*40,"a")
 
     def test_archive_lock_tampering(self):
         out=self.fixture("archive",archive_lock=True)
