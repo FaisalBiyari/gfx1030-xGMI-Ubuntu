@@ -21,6 +21,16 @@ headers, Rust libraries, modules, and unsigned generic image (amd64).
 Both the filenames and embedded control metadata must agree. Required
 payload checks include the image, modules package config and System.map,
 AMDGPU module, header release and symbols, common header and Rust library.
+For the pinned Ubuntu 7.0.0-44.44 packaging, the Rust package must
+contain all 32 observed regular payload members at
+usr/src/linux-lib-rust-<kernel release>/rust/. These include generated
+bindings, Rust metadata (.rmeta), object files, procedural macro shared
+libraries and the observed proc-macro dependency .rlib files. Only
+exports_bindings_generated.h may be empty, as observed in all four
+historical builds. The old generic-header directory assumption was
+incorrect. Historical archive layout checks do not admit old ABIs to
+the development installer. Final validation reports all independently
+detected package failures and rejects the whole bundle if any fail.
 These are structural checks, not a certification of executable content.
 The expected Ubuntu packaging layout must be confirmed with the actual
 pinned build; if it differs, stop and review the evidence.
