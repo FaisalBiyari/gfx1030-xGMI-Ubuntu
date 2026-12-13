@@ -1,0 +1,44 @@
+name: Pinned Ubuntu package layout investigation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/package-layout.yml'
+      - 'scripts/inspect-historical-layout.py'
+permissions:
+  contents: read
+concurrency:
+  group: package-layout-investigation
+  cancel-in-progress: true
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Inspect pinned historical package layouts
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/inspect-historical-layout.py release-audit/historical-assets.json "$RUNNER_TEMP/layout"
+      - name: Inspect exact Ubuntu source packaging rules
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/base"
+          for f in linux_7.0.0-44.44.dsc linux_7.0.0-44.44.diff.gz linux_7.0.0.orig.tar.gz; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --max-filesize 255000000 --retry 2 --max-time 600 \
+              "https://snapshot.ubuntu.com/ubuntu/20261125T000000Z/pool/main/l/linux/$f" \
+              --output "$RUNNER_TEMP/base/$f"
+          done
+          python3 scripts/build_inputs.py verify-source \
+            --lock build-locks/linux-7.0.0-44.44.json \
+            --sha256 209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
+            --bundle "$RUNNER_TEMP/base"
+          dpkg-source -x "$RUNNER_TEMP/base/linux_7.0.0-44.44.dsc" "$RUNNER_TEMP/linux"
+          cd "$RUNNER_TEMP/linux"
+          echo PINNED_RUST_PACKAGING_RULES_BEGIN
+          grep -n -E -C 6 'rustlib|lib-rust|rustlibdir|rust_dir|rust/.*(rlib|rmeta)|\*\.r(lib|meta)|libcore|libkernel|liballoc' debian/rules.d/*.mk debian/rules debian.master/control.d/* || true
+          echo PINNED_RUST_PACKAGING_RULES_END
