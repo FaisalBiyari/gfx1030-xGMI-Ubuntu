@@ -16,6 +16,15 @@ addresses, or paths appear here.
   new binaries until the matching-source distribution gate is qualified.
   Historical releases require prompt maintainer review; their assets and
   release notes have not been changed.
+- Historical audit runs 49077710482 and 49077971613 verified all 29
+  downloaded asset digests, 21 Debian control identities and streamed
+  payload/control archives. v1.2.0 modules differs from its published
+  SHA256SUMS; see release-audit/historical-package-inspection.json.
+  Do not overwrite historical checksums or infer the cause. Candidate
+  reconstruction uses pinned tag patches and verified Ubuntu source
+  without executing historical scripts. Actual build configuration,
+  generated packaging, repacking, original notice contents and source
+  correspondence remain open. No publication is authorized.
 
 ### Development build recipe
 
