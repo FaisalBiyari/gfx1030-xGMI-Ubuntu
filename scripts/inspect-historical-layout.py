@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tarfile
 
+import package_integrity as verifier
+
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("historical_assets", HERE/"audit-historical-assets.py")
 audit = importlib.util.module_from_spec(spec)
@@ -64,7 +66,14 @@ def main():
             if tag!="v1.3.0" and not a["name"].startswith("linux-lib-rust-"):
                 continue
             path=audit.download(directory,tag,a)
-            result.append(dict(tag=tag,**layout(path,abi)))
+            report=layout(path,abi)
+            if report["package"].startswith("linux-lib-rust-"):
+                # Exercise the actual new payload verifier on archived bytes.
+                # This does not admit historical packages to the installer.
+                verifier.payload(path,report["package"],"7.0.0-"+abi+"-generic")
+                report["rust_payload_validation"]="PASS"
+                print("ACTUAL_HISTORICAL_RUST_PAYLOAD=PASS",tag,flush=True)
+            result.append(dict(tag=tag,**report))
             path.unlink()
     print("HISTORICAL_LAYOUT_BEGIN")
     print(json.dumps(result,sort_keys=True,indent=2))
