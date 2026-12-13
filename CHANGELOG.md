@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Correction 15 (in progress): record historical release and asset
+  metadata (21 Debian archives, eight other assets), verify all eleven
+  upstream commit author/subject identities, document original license
+  preservation and the unresolved corresponding-source requirement.
+  Warn against historical binary installation. No release asset or tag
+  changed; full source correspondence and third-party provenance remain
+  open. Correction 14 full-build qualification continues independently.
 - Correction 14 (in progress): replace the mutable builder source
   acquisition with an authenticated Ubuntu 7.0.0-44.44 source archive
   lock from snapshot 20261125T000000Z. Source qualification runs
