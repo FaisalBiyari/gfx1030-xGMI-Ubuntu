@@ -219,28 +219,16 @@ ok 'P2PDMA patches staged, applied and verified (local exceptions default off)'
 
 # --------------------------------------------------- custom ABI version -----
 banner "ABI -> $KREL"
-CHANGELOG='debian.master/changelog'
-ORIG=$(dpkg-parsechangelog -l "$CHANGELOG" -S Version)
-if grep -q "(${NEW_VERSION})" "$CHANGELOG"; then
-  info 'changelog already carries custom version'
-else
-  CHANGELOG="$CHANGELOG" NEW_VERSION="$NEW_VERSION" python3 - <<'CHLOG_PY'
-from pathlib import Path
-import os, re
-p = Path(os.environ['CHANGELOG'])
-lines = p.read_text().splitlines()
-updated, n = re.subn(r'\([^)]*\)', '(' + os.environ['NEW_VERSION'] + ')', lines[0], count=1)
-if n != 1 or not updated.startswith('linux ('):
-    raise SystemExit('unexpected changelog header format')
-lines[0] = updated
-p.write_text('\n'.join(lines) + '\n')
-CHLOG_PY
-fi
-[[ "$(dpkg-parsechangelog -l "$CHANGELOG" -S Version)" == "$NEW_VERSION" ]] || die 'custom version not applied'
+python3 "$HERE/build_changelog.py" apply --source "$SRC" --abi "$CUSTOM_ABI_NUM" ||
+  die 'master and dpkg-facing changelog synchronization failed'
 export do_linux_main_modules_depends=false
 fakeroot debian/rules debian/control do_linux_main_modules_depends=false > "$WORK/control-generation.log" 2>&1 ||
   { tail -20 "$WORK/control-generation.log" >&2; die 'control regeneration failed'; }
-for pkg in "linux-modules-$KREL" "linux-image-unsigned-$KREL" "linux-headers-$KREL"; do
+python3 "$HERE/build_changelog.py" verify --source "$SRC" --abi "$CUSTOM_ABI_NUM" ||
+  die 'control regeneration changed the approved package version'
+[[ "$(dpkg-parsechangelog -S Version)" == "$NEW_VERSION" ]] ||
+  die 'dpkg default changelog version differs'
+for pkg in "linux-modules-$KREL" "linux-image-unsigned-$KREL" "linux-headers-$KREL" "linux-headers-$HDRBASE" "linux-lib-rust-$KREL"; do
   grep -Fxq "Package: $pkg" debian/control || die "debian/control missing $pkg"
 done
 ok "package control regenerated: $NEW_VERSION"
@@ -306,12 +294,25 @@ if [[ "$BUILD_PREPARE_ONLY" == 1 ]]; then
   echo 'SOURCE_PREPARATION=PASS; KERNEL_BUILD=NOT_TESTED'
   exit 0
 fi
+banner 'COMMON HEADER PACKAGE PREFLIGHT'
+HEADER_LOG="$WORK/common-headers.log"
+fakeroot debian/rules binary-headers do_linux_main_modules_depends=false > "$HEADER_LOG" 2>&1 ||
+  { tail -40 "$HEADER_LOG" >&2; die 'common header build failed'; }
+HEADER_PACKAGE="$SRC_PARENT/linux-headers-${HDRBASE}_${NEW_VERSION}_all.deb"
+[[ -f "$HEADER_PACKAGE" && ! -L "$HEADER_PACKAGE" ]] ||
+  die 'common header archive missing at exact expected path/version'
+python3 "$HERE/package_integrity.py" check-common-header --abi "$CUSTOM_ABI_NUM" --file "$HEADER_PACKAGE" ||
+  die 'common header archive metadata or payload mismatch'
+python3 "$HERE/build_changelog.py" verify --source "$SRC" --abi "$CUSTOM_ABI_NUM"
+ok 'common header package version and payload verified before kernel compilation'
+
 BUILD_LOG="$WORK/build-$KREL.log"
 set +e
-fakeroot debian/rules binary-headers binary-generic binary-perarch do_linux_main_modules_depends=false > "$BUILD_LOG" 2>&1
+fakeroot debian/rules binary-generic binary-perarch do_linux_main_modules_depends=false > "$BUILD_LOG" 2>&1
 rc=$?
 set -e
 [[ $rc -eq 0 ]] || { tail -30 "$BUILD_LOG" >&2; die "build failed rc=$rc (log: $BUILD_LOG)"; }
+python3 "$HERE/build_changelog.py" verify --source "$SRC" --abi "$CUSTOM_ABI_NUM"
 ok 'packages built'
 
 # ------------------------------------------------------------- output -------
@@ -324,7 +325,11 @@ mapfile -t EXPECTED_DEBS <<< "$NAMES"
 found=0
 for name in "${EXPECTED_DEBS[@]}"; do
   mapfile -d '' -t candidates < <(find "$WORK/src" -maxdepth 2 -type f -name "$name" -print0)
-  (( ${#candidates[@]} == 1 )) || die "expected exactly one candidate: $name"
+  if (( ${#candidates[@]} != 1 )); then
+    info 'observed package archive names:'
+    find "$WORK/src" -maxdepth 2 -type f -name '*.deb' -printf '%f\n' | LC_ALL=C sort
+    die "expected exactly one candidate: $name (found ${#candidates[@]})"
+  fi
   cp -- "${candidates[0]}" "$OUT/$name"
   found=$((found+1))
 done
