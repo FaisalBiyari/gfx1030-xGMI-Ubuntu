@@ -34,6 +34,16 @@ addresses, or paths appear here.
   release-audit/historical-source-candidates.json. The extended
   read-only correlation compares actual common-header bytes and exact
   kernel configuration fingerprints, not binary build correspondence.
+  Run 49083548572 matched all 70,272 regular common-header file
+  comparisons and all four per-ABI config pairs. Candidate overlap
+  remains distinct from exact compiled binary correspondence.
+  The source-distribution verifier mechanically checks source archive
+  contents, exact Git commit, three input locks and actual package
+  config bytes, and requires independently approved provenance and
+  human review digests. Seven synthetic gate tests passed; no actual
+  release approval or legal certification is implied.
+  Regression run 49120367443 passed 204 Python tests and both C++
+  reference tests.
 
 ### Development build recipe
 
@@ -81,8 +91,14 @@ addresses, or paths appear here.
   corrected common-header archive and passed payload/identity checks.
   The revised reference is pinned in build-locks/prepared-source.SHA256SUMS;
   canonical ABI 4345 full builds require it before compilation.
-  Full-build probe 49072867170 uses archive-bound offline inputs;
-  no completed sealed full build is yet claimed.
+  Full-build probe 49072867170 completed compilation and collection of
+  all five archives, but failed strict Rust payload verification due to
+  incorrect directory assumptions. Actual archive and Ubuntu rule
+  investigation 49119976920 established the exact Rust package layout;
+  49120190904 validated all four historical Rust payloads with the
+  corrected 32-member gate. Report all final package defects together.
+  Corrected archive-bound build 49120480862 is launched; no sealed
+  full build or paired byte match is yet claimed.
   Run 49071684726 passed 193 Python methods and both C++ reference tests.
   Public CI must not upload unqualified binaries or full diagnostics.
   Paired runners each rehash their actual five-package bundle and
