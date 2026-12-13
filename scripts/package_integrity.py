@@ -180,6 +180,18 @@ def payload(path, pkg, krel):
         proc.stdout.close()
 
 
+def check_common_header(path, abi):
+    krel, version, expected = bundle_spec(abi)
+    name = next(name for name, (_, arch) in expected.items() if arch == "all")
+    require(path.name == name, "common header archive filename mismatch")
+    st = path.lstat()
+    require(stat.S_ISREG(st.st_mode) and 0 < st.st_size <= MAX_DEB,
+            "invalid common header archive")
+    pkg, arch = expected[name]
+    metadata(path, pkg, arch, version)
+    payload(path, pkg, krel)
+
+
 def validate_packages(directory, abi):
     krel, version, expected = bundle_spec(abi)
     require({p.name for p in directory.iterdir() if p.name.endswith('.deb')} == expected.keys(),
@@ -307,9 +319,10 @@ def verify_installed(abi):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action', choices=('names', 'verify', 'stage', 'seal', 'preflight', 'installed'))
+    p.add_argument('action', choices=('names', 'verify', 'stage', 'seal', 'preflight', 'installed', 'check-common-header'))
     p.add_argument('--abi', default=DEFAULT_ABI)
     p.add_argument('--directory', type=Path)
+    p.add_argument('--file', type=Path)
     p.add_argument('--stage', type=Path)
     p.add_argument('--manifest-sha256')
     args = p.parse_args()
@@ -332,6 +345,10 @@ def main():
         elif args.action == 'preflight':
             require(os.geteuid() == 0 and args.directory is not None, 'root and private staged directory required')
             preflight(args.directory, args.abi)
+        elif args.action == 'check-common-header':
+            require(args.file is not None, 'common header archive required')
+            check_common_header(args.file, args.abi)
+            print('COMMON_HEADER_PACKAGE=PASS')
         elif args.action == 'installed':
             verify_installed(args.abi)
     except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as exc:
