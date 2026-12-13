@@ -12,7 +12,8 @@ concurrency:
 jobs:
   build:
     # Expensive qualification: an explicit dispatch or marked workflow
-    # commit only, not every source change.
+    # commit only, not every source change. The corrected common-header
+    # and canonical preparation gates must pass before compilation.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[kernel-build-probe]')
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -58,7 +59,7 @@ jobs:
                 if test "$rc" != 0; then
                   # Keep only bounded, known build logs; not private keys, a
                   # complete workspace, or arbitrary generated executables.
-                  for log in extract.log clean.log control-generation.log build-7.0.0-4345-generic.log; do
+                  for log in extract.log clean.log control-generation.log common-headers.log build-7.0.0-4345-generic.log; do
                     if test -f "$workspace/$log" && test ! -L "$workspace/$log"; then
                       tail -c 16777216 "$workspace/$log" > "/qualification-diagnostics/$log" || true
                     fi
