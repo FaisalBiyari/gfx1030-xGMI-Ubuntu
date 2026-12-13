@@ -200,8 +200,15 @@ respectively, for ABIs 4044, 4144, 4145 and 4344.
 The extended read-only correlation workflow checks reconstructed source
 against actual regular common-header file bytes, fingerprints exact
 generic-header and boot configurations and inventories notice hashes.
-It does not extract or run the package scripts. Header overlap and
-configuration agreement provide limited supporting evidence; neither
+It does not extract or run the package scripts. Successful run
+49083548572 verified 17,568 regular common-header files per release
+(70,272 comparisons total), with zero differences or unmatched regular
+header paths. The two modified headers include/linux/ioport.h and
+include/linux/pci.h matched for every release. Generic-header and
+modules-package configuration bytes matched within each ABI. All four
+candidate tree/delta hashes reproduced the earlier candidate evidence.
+See [historical-source-correlation.json](../release-audit/historical-source-correlation.json).
+Header overlap and configuration agreement provide supporting evidence; neither
 proves what produced the binary kernel or resolves all third-party
 terms. The correlation implementation does not recover the full
 historical build workspace, generated packaging or repack history.
@@ -254,14 +261,107 @@ matching source. Record exact source and binary identities and
 validate the final publication links. Keep signed provenance and
 hardware qualification as separate gates.
 
+## Mechanical gate for future source distributions
+
+The read-only [source distribution verifier](../scripts/verify-source-distribution.py)
+requires a complete sealed development binary output, its independently
+approved BUILD-PROVENANCE.json SHA-256, and an independently approved
+SOURCE-REVIEW.json SHA-256. Historical ABI distributions are not
+accepted by this development gate. The source distribution directory
+must contain exactly:
+
+- base/: the exact original Ubuntu source archives verified against
+  the binary build's source lock and the matching Git object.
+- prepared-source.tar.gz: complete prepared source tree at archive
+  root, with original file modes, regular file bytes and symbolic links.
+  Capture before compilation or reproduce the independently recorded
+  preparation from the exact build commit.
+- project-source.tar: git archive --format=tar of the exact build
+  commit, including all tracked build/installation scripts, lock
+  records, project license and notices. The verifier compares file
+  contents and executable/symlink modes to the actual Git tree.
+- kernel.config: exact bytes from both the distributed generic-header
+  .config and modules-package boot/config-<kernel release>.
+- additional-source.tar.gz, if needed: reviewed additional corresponding
+  source, generated inputs, scripts, vendored dependencies or notices
+  not covered by the other archives. This must be included in the
+  reviewed file inventory when present.
+- SOURCE-REVIEW.json: the accountable human review, bound to the binary
+  provenance hash, exact build commit and sizes/SHA-256 of each archive
+  and configuration file. Original Ubuntu files are bound separately
+  through the source lock.
+
+For example, from the exact build checkout, create the prepared
+source archive outside the source tree using GNU tar with
+--hard-dereference (hardlink entries are not accepted by this gate).
+Do not archive the entire post-build workspace, private signing
+material, credentials, Git metadata, cache directories or unrelated
+executables. Review the preferred form of all generated or
+third-party source and preserve the applicable notices.
+
+The following is the review record shape, not an approved review.
+Supply the actual 40-character commit, independently computed
+provenance digest and size/hash for every required file (including
+the optional additional-source archive when used). All four review
+fields must remain PENDING until an accountable reviewer actually
+establishes the relevant evidence.
+
+~~~json
+{
+  "schema": 1,
+  "repo_commit": "REPLACE_WITH_EXACT_BUILD_COMMIT",
+  "binary_provenance_sha256": "REPLACE_WITH_APPROVED_DIGEST",
+  "source_files": {
+    "prepared-source.tar.gz": {"size": 0, "sha256": "REPLACE"},
+    "project-source.tar": {"size": 0, "sha256": "REPLACE"},
+    "kernel.config": {"size": 0, "sha256": "REPLACE"}
+  },
+  "reviewer": "REPLACE_WITH_ACCOUNTABLE_REVIEWER",
+  "source_correspondence": "PENDING",
+  "generated_source_and_scripts": "PENDING",
+  "third_party_notices": "PENDING",
+  "source_delivery": "PENDING",
+  "review_notes": "REPLACE_WITH_REVIEW_EVIDENCE_AND_DELIVERY_PLAN"
+}
+~~~
+
+After actual review, use APPROVED_BY_REVIEWER for each qualified
+field and approve the review digest through an independent trusted
+channel. Do not publish private review information. Run:
+
+~~~bash
+python3 scripts/verify-source-distribution.py \
+  --source /path/to/reviewed-source-distribution \
+  --binary-output /path/to/sealed-binary-output \
+  --repo /path/to/reviewed-repository \
+  --approved-build-sha256 APPROVED_BUILD_PROVENANCE_SHA256 \
+  --approved-review-sha256 APPROVED_SOURCE_REVIEW_SHA256
+~~~
+
+The verifier rehashes the actual sealed binaries, checks all three
+build locks against the exact Git commit, streams and checks both
+source archives against prepared source and Git inventories, verifies
+the distributed config bytes and rejects unsafe, duplicate or
+unexpected archive entries. It performs no archive extraction or
+publication. A human review digest is not a signature, attestation
+or automated legal determination. Additional source completeness
+and legal terms require actual review. Independently test retrieval
+and safe unpacking on a clean host and validate final public source
+access alongside the matching binary distribution. No real source
+distribution or release is approved by the synthetic gate tests.
+
 ## Current gates
 
 - Done: historical tag/asset identity inventory, independent byte and
   Debian identity inspection of all 29 assets and 21 packages, notice
   filename inventory, upstream patch author/subject metadata checks,
-  and four successful historical patch-layer source reconstructions.
+  four successful historical patch-layer source reconstructions, and
+  exact common-header/configuration correlation for all four releases.
+- Implemented and synthetic-tested: future source distribution structural
+  verifier with independently approved review and provenance inputs.
 - Open: v1.2.0 manifest remediation, exact historical source
   correspondence, actual notice content and third-party origin review,
-  source-delivery compliance remediation, and enforceable new-release
-  corresponding-source publication gate.
+  source-delivery compliance remediation, and actual complete source
+  distribution verification, independent human review and delivery for
+  a future release.
 - No new binary release is authorized by this document.
