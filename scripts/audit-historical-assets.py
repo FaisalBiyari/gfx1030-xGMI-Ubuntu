@@ -208,6 +208,7 @@ def check_manifest(path, assets):
     expected = {a["name"]: a["github_reported_sha256"] for a in assets}
     debs = {n for n in expected if n.endswith(".deb")}
     found = {}
+    mismatch_details = []
     unknown = malformed = mismatches = duplicates = 0
     for line in path.read_text(encoding="utf-8").splitlines():
         match = re.fullmatch(r"([0-9a-f]{64}) [ *](?:\./)?([a-zA-Z0-9][a-zA-Z0-9.+_~-]{0,255})", line)
@@ -222,10 +223,13 @@ def check_manifest(path, assets):
             unknown += 1
         elif sha != expected[name]:
             mismatches += 1
+            mismatch_details.append(dict(name=name, published_sha256=sha,
+                                         verified_sha256=expected[name]))
     covered = len({name for name in debs if found.get(name) == expected[name]})
     return dict(covered_debs=covered, expected_debs=len(debs),
                 unknown_entries=unknown, malformed_entries=malformed,
                 mismatched_entries=mismatches, duplicate_entries=duplicates,
+                mismatch_details=mismatch_details,
                 status="MATCH" if covered == len(debs) and
                 not (unknown or malformed or mismatches or duplicates) else "REVIEW_REQUIRED")
 
