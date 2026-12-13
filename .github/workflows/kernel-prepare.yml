@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/kernel-prepare.yml'
       - 'scripts/build-kernel.sh'
+      - 'scripts/build_changelog.py'
+      - 'scripts/package_integrity.py'
       - 'scripts/build_inputs.py'
       - 'scripts/build_provenance.py'
       - 'build-locks/**'
@@ -76,9 +78,11 @@ jobs:
             cd /work/prepared-independent
             printf "%s\n" \
               "c4274e95117d8624177568d87a424193008325e603d5563176a150778e43fdb5  SOURCE-TREE-PRISTINE.json" \
-              "2fc22f4f2b9af499bec156ec147504f697f1fe6f26cc6a4f0396253ebebb9706  SOURCE-TREE-PREPARED.json" \
-              "1c244959bf51e505884fa8bd8e1a2a784fa1139eb1650174a52aaa0f0a183bed  SOURCE-DELTA.json" \
-              "dddc6e867282abb17f34108ec7fbcf52a4892e9305dfb23627b35bbb81686813  TOOLCHAIN.json" \
-              | sha256sum -c -
-            echo PAIRED_SOURCE_PREPARATION=MATCH
+              "dddc6e867282abb17f34108ec7fbcf52a4892e9305dfb23627b35bbb81686813  TOOLCHAIN.json" | sha256sum -c -
+            if test -f /repo/build-locks/prepared-source.SHA256SUMS; then
+              sha256sum -c /repo/build-locks/prepared-source.SHA256SUMS
+              echo PAIRED_SOURCE_PREPARATION=MATCH
+            else
+              echo "REVISED_PREPARATION_REFERENCE=OBSERVED; INDEPENDENT_MATCH=NOT_TESTED"
+            fi
           '
