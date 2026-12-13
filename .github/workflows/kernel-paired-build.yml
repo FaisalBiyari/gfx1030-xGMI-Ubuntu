@@ -62,7 +62,7 @@ jobs:
                 if test "$rc" != 0; then
                   # Keep only bounded, known build logs; not private keys, a
                   # complete workspace, or arbitrary generated executables.
-                  for log in extract.log clean.log control-generation.log build-7.0.0-4345-generic.log; do
+                  for log in extract.log clean.log control-generation.log common-headers.log build-7.0.0-4345-generic.log; do
                     if test -f "$workspace/$log" && test ! -L "$workspace/$log"; then
                       tail -c 16777216 "$workspace/$log" > "/qualification-diagnostics/$log" || true
                     fi
