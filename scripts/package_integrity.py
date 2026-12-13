@@ -20,6 +20,26 @@ DIGEST = re.compile(r'[0-9a-f]{64}')
 SUM_LINE = re.compile(r'([0-9a-f]{64}) [ *](?:\./)?([a-zA-Z0-9+_.~-]+\.deb)')
 MAX_DEB = 4 * 1024**3
 
+# Exact regular Rust payload observed in all four historical Ubuntu
+# 7.0.0-44.44 builds. The pinned debian/rules.d/2-binary-arch.mk moves
+# hdrdir/rust into rustdir (linux-lib-rust-<ABI>-<flavour>), not headers.
+# Kernel metadata is .rmeta + .o; only some proc-macro dependencies use .rlib.
+RUST_PAYLOAD = (
+    'bindings/bindings_generated.rs', 'bindings/bindings_helpers_generated.rs',
+    'bindings.o', 'build_error.o', 'compiler_builtins.o', 'core.o',
+    'exports_bindings_generated.h', 'exports_core_generated.h',
+    'exports_helpers_generated.h', 'exports_kernel_generated.h', 'ffi.o',
+    'helpers/helpers.o', 'kernel/generated_arch_reachable_asm.rs',
+    'kernel/generated_arch_static_branch_asm.rs', 'kernel/generated_arch_warn_asm.rs',
+    'kernel.o', 'libbindings.rmeta', 'libbuild_error.rmeta',
+    'libcompiler_builtins.rmeta', 'libcore.rmeta', 'libffi.rmeta',
+    'libkernel.rmeta', 'libmacros.so', 'libpin_init.rmeta', 'libpin_init_internal.so',
+    'libproc_macro2.rlib', 'libquote.rlib', 'libsyn.rlib',
+    'libuapi.rmeta', 'pin_init.o', 'uapi/uapi_generated.rs', 'uapi.o',
+)
+# This generated export list is legitimately empty on the pinned source.
+RUST_EMPTY_ALLOWED = 'rust:exports_bindings_generated.h'
+
 
 def require(ok, message):
     if not ok:
@@ -143,8 +163,12 @@ def payload(path, pkg, krel):
         required['symvers'] = lambda n: n == hdr + krel + '/Module.symvers'
     elif pkg == 'linux-headers-' + base:
         required['common-header'] = lambda n: n == hdr + base + '/include/linux/module.h'
+    elif pkg == 'linux-lib-rust-' + krel:
+        prefix = 'usr/src/' + pkg + '/rust/'
+        required.update({'rust:' + rel: (lambda n, expected=prefix + rel: n == expected)
+                         for rel in RUST_PAYLOAD})
     else:
-        required['rust'] = lambda n: krel in n.split('/') or ('linux-headers-' + krel) in n.split('/')
+        raise ValueError('unsupported package payload identity: ' + pkg)
     found = set()
     proc = subprocess.Popen(['dpkg-deb', '--fsys-tarfile', str(path)], stdout=subprocess.PIPE)
     try:
@@ -152,14 +176,11 @@ def payload(path, pkg, krel):
             for member in tar:
                 name = member.name.removeprefix('./')
                 require(not name.startswith('/') and '..' not in name.split('/'), 'unsafe archive member: ' + name)
-                if 'rust' in required:
-                    if required['rust'](name) and name.endswith('.rlib') and member.isfile() and member.size > 0:
-                        found.add('rust')
-                    continue
                 for role, matches in required.items():
                     if not matches(name):
                         continue
-                    require(role not in found and member.isfile() and member.size > 0,
+                    require(role not in found and member.isfile() and
+                            (member.size > 0 or (role == RUST_EMPTY_ALLOWED and member.size == 0)),
                             'invalid or duplicate required payload: ' + name)
                     found.add(role)
                     if role in ('config', 'release'):
