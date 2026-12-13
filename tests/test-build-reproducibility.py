@@ -17,6 +17,7 @@ sys.path.insert(0,str(ROOT/"scripts"))
 import build_inputs as b
 import build_provenance as p
 import build_ci_evidence as ci
+import build_changelog as changelog
 import package_integrity as k
 
 SNAPSHOT="20261125T000000Z"
@@ -115,6 +116,63 @@ class Inputs(unittest.TestCase):
             with self.assertRaises(ValueError): b.installed_packages()
 
 
+class Changelog(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        self.master=self.root/"debian.master/changelog"
+        self.active=self.root/"debian/changelog"
+        self.master.parent.mkdir()
+        self.active.parent.mkdir()
+        self.raw=(b"linux (7.0.0-44.44) resolute; urgency=medium\n\n"
+                  b"  * Test fixture.\n\n"
+                  b" -- Fixture <fixture@example.invalid>  Fri, 06 Nov 2026 00:00:00 +0000\n")
+        self.master.write_bytes(self.raw)
+        self.active.write_bytes(self.raw)
+
+    def test_synchronize_both_real_changelogs(self):
+        original=changelog.identity(self.master)
+        changelog.apply(self.root,"4345")
+        expected=self.raw.replace(b"7.0.0-44.44",k.bundle_spec("4345")[1].encode(),1)
+        self.assertEqual(self.master.read_bytes(),expected)
+        self.assertEqual(self.active.read_bytes(),expected)
+        self.assertEqual(changelog.verify(self.root,"4345"),original[2])
+        self.assertEqual(changelog.identity(self.active)[1],k.bundle_spec("4345")[1])
+
+    def test_in_tree_alias_updated_only_once(self):
+        self.active.unlink()
+        self.active.symlink_to("../debian.master/changelog")
+        changelog.apply(self.root,"4345")
+        self.assertTrue(self.active.is_symlink())
+        changelog.verify(self.root,"4345")
+
+    def test_wrong_active_version_refused_before_writing(self):
+        self.active.write_bytes(self.raw.replace(b"7.0.0-44.44",b"7.0.0-45.45"))
+        with self.assertRaises(ValueError): changelog.apply(self.root,"4345")
+        self.assertEqual(self.master.read_bytes(),self.raw)
+
+    def test_wrong_active_timestamp_refused_before_writing(self):
+        self.active.write_bytes(self.raw.replace(b"00:00:00",b"01:00:00"))
+        with self.assertRaises(ValueError): changelog.apply(self.root,"4345")
+        self.assertEqual(self.master.read_bytes(),self.raw)
+
+    def test_outside_symlink_refused(self):
+        with tempfile.TemporaryDirectory() as external:
+            target=Path(external)/"changelog"
+            target.write_bytes(self.raw)
+            self.active.unlink()
+            self.active.symlink_to(target)
+            with self.assertRaises(ValueError): changelog.apply(self.root,"4345")
+            self.assertEqual(target.read_bytes(),self.raw)
+            self.assertEqual(self.master.read_bytes(),self.raw)
+
+    def test_verify_refuses_active_version_regression(self):
+        changelog.apply(self.root,"4345")
+        self.active.write_bytes(self.raw)
+        with self.assertRaises(ValueError): changelog.verify(self.root,"4345")
+
+
 class Provenance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -167,6 +225,19 @@ class Provenance(unittest.TestCase):
                b.digest(out/"SOURCE-TREE-PREPARED.json"),b.digest(out/"SOURCE-DELTA.json"),
                b.digest(out/"TOOLCHAIN.json"),"a"*40,123,8,"4345")
         return out
+
+    def test_common_header_preflight_uses_real_package_identity(self):
+        name=next(iter(k.bundle_spec("4345")[2]))
+        out=self.root/name
+        shutil.copyfile(fixtures.Integrity.good/name,out)
+        k.check_common_header(out,"4345")
+        wrong=out.with_name(name.replace(k.bundle_spec("4345")[1],"7.0.0-44.44"))
+        shutil.copyfile(out,wrong)
+        with self.assertRaises(ValueError): k.check_common_header(wrong,"4345")
+        # Merely renaming stock-version bytes to the expected filename cannot pass.
+        out.unlink()
+        fixtures.Integrity.make_deb(out,"linux-headers-7.0.0-4345","all","7.0.0-44.44")
+        with self.assertRaises(ValueError): k.check_common_header(out,"4345")
 
     def test_compare_actual_bundles(self):
         a,b=self.fixture("first"),self.fixture("second")
