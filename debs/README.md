@@ -1,7 +1,10 @@
 # debs
 
 Binaries are not tracked in Git. Historical release assets are unchanged
-and are not eligible for the development installer on main.
+and are not eligible for the development installer on main. Their complete
+corresponding-source evidence has not been verified; do not recommend
+them for new installations. See the
+[licensing qualification record](../docs/LICENSING-QUALIFICATION.md).
 
 A development build produces exactly five ABI-consistent .deb packages,
 SHA256SUMS, MANIFEST.txt and source/dependency/toolchain/artifact
