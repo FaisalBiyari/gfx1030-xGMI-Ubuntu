@@ -15,6 +15,8 @@ on:
       - 'tests/test-dependency-archives.py'
       - 'scripts/build_provenance.py'
       - 'scripts/build_ci_evidence.py'
+      - 'scripts/verify-source-distribution.py'
+      - 'tests/test-source-distribution.py'
       - 'scripts/diagnose-package-differences.py'
       - 'build-locks/**'
       - 'tests/test-build-reproducibility.py'
@@ -67,6 +69,8 @@ jobs:
           bash -n scripts/fetch-locked-build-inputs.sh
           python3 -m py_compile scripts/build_inputs.py scripts/build_changelog.py scripts/build_provenance.py tests/test-build-reproducibility.py scripts/diagnose-package-differences.py scripts/build_ci_evidence.py
           python3 tests/test-build-reproducibility.py
+          python3 -m py_compile scripts/verify-source-distribution.py tests/test-source-distribution.py
+          python3 tests/test-source-distribution.py
           python3 -m py_compile scripts/dependency_archives.py tests/test-dependency-archives.py
           python3 tests/test-dependency-archives.py
           bash -n scripts/verify-kernel.sh
