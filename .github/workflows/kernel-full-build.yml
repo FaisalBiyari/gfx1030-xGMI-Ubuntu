@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    # Deliberate one-time probe or manually requested rerun; never build
-    # the entire kernel on every source/README change.
+    # Expensive qualification: an explicit dispatch or marked workflow
+    # commit only, not every source change.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[kernel-build-probe]')
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -20,32 +20,29 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Prepare exact reference environment
+      - name: Fetch independently verified source and dependency archives
+        run: bash scripts/fetch-locked-build-inputs.sh "$RUNNER_TEMP/locked-inputs"
+      - name: Install and compile in an independent network-isolated environment
         shell: bash
+        env:
+          BUILD_VARIANT: a
         run: |
           set -Eeuo pipefail
-          git rev-parse HEAD
+          [[ "$BUILD_VARIANT" == a || "$BUILD_VARIANT" == b ]]
+          mkdir -m 700 "$RUNNER_TEMP/kernel-output" "$RUNNER_TEMP/kernel-diagnostics"
           image=ubuntu:resolute-20261105.1@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
-          docker create --name kernel-reference-env --security-opt=no-new-privileges \
-            --mount "type=bind,src=$PWD,dst=/repo,readonly" \
-            --mount type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/snapshot-ca.pem,readonly \
-            "$image" bash /repo/scripts/prepare-build-container.sh --disposable-container
-          docker start -a kernel-reference-env
-          test "$(docker inspect --format '{{.State.ExitCode}}' kernel-reference-env)" = 0
-          docker commit kernel-reference-env kernel-reference:qualification
-          docker rm kernel-reference-env
-      - name: Compile and seal actual five-package bundle without network
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          mkdir -m 700 "$RUNNER_TEMP/kernel-output"
+          docker pull "$image"
           docker run --rm --network none --security-opt=no-new-privileges \
             --mount "type=bind,src=$PWD,dst=/repo,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/locked-inputs/dependency-archives,dst=/dependency-archives,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/locked-inputs/source-archives,dst=/source-archives,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/kernel-output,dst=/qualification-output" \
-            -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id -g)" \
-            kernel-reference:qualification bash -ec '
+            --mount "type=bind,src=$RUNNER_TEMP/kernel-diagnostics,dst=/qualification-diagnostics" \
+            -e "BUILD_VARIANT=$BUILD_VARIANT" -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id -g)" \
+            "$image" bash -ec '
               set -Eeuo pipefail
               export LC_ALL=C
+              bash /repo/scripts/install-locked-build-dependencies.sh --disposable-container
               useradd -m -s /bin/bash builder
               mkdir /work
               cp -a /repo /work/repo
@@ -54,26 +51,72 @@ jobs:
               nproc
               free -h
               cd /work/repo
-              runuser -u builder -- env SOURCE_BUNDLE=/tmp/source \
+              workspace=/work/full-probe
+              save_failure() {
+                local rc=$?
+                trap - EXIT
+                if test "$rc" != 0; then
+                  # Keep only bounded, known build logs; not private keys, a
+                  # complete workspace, or arbitrary generated executables.
+                  for log in extract.log clean.log control-generation.log build-7.0.0-4345-generic.log; do
+                    if test -f "$workspace/$log" && test ! -L "$workspace/$log"; then
+                      tail -c 16777216 "$workspace/$log" > "/qualification-diagnostics/$log" || true
+                    fi
+                  done
+                  chown -R "$HOST_UID:$HOST_GID" /qualification-diagnostics || true
+                fi
+                exit "$rc"
+              }
+              trap save_failure EXIT
+              runuser -u builder -- env SOURCE_BUNDLE=/source-archives \
                 SOURCE_LOCK=/work/repo/build-locks/linux-7.0.0-44.44.json \
                 SOURCE_LOCK_SHA256=209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
                 DEPENDENCY_LOCK=/work/repo/build-locks/resolute-amd64-dependencies.json \
                 DEPENDENCY_LOCK_SHA256=a2014bc7e112c8c2ea5dd75f789a311046fa89633501ca7a1a970792a2de4576 \
+                DEPENDENCY_ARCHIVE_BUNDLE=/dependency-archives \
+                DEPENDENCY_ARCHIVE_LOCK_SHA256=748b5be15692b131566cf639ce05a5b2c64f6715baf21976dae8acf7c50e669b \
                 BUILD_PREPARE_ONLY=0 BUILD_JOBS=4 CUSTOM_ABI_NUM=4345 \
-                bash scripts/build-kernel.sh /work/full-probe
-              python3 scripts/build_provenance.py verify --out /work/full-probe/out
-              cp -a /work/full-probe/out/. /qualification-output/
+                bash scripts/build-kernel.sh "$workspace"
+              python3 scripts/build_provenance.py verify --out "$workspace/out"
+              test -f "$workspace/out/DEPENDENCY-ARCHIVES.json"
+              cp -a "$workspace/out/." /qualification-output/
               chown -R "$HOST_UID:$HOST_GID" /qualification-output
               cat /qualification-output/SHA256SUMS
               sha256sum /qualification-output/BUILD-PROVENANCE.json
               echo "FULL_KERNEL_BUILD=PASS; BIT_REPRODUCIBILITY=NOT_TESTED; HARDWARE=NOT_TESTED"
             '
-      - name: Retain qualification output only in a private repository
+      - name: Retain bounded diagnostic logs if compilation fails
+        if: failure() && github.event.repository.private == true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kernel-build-probe-failure
+          path: ${{ runner.temp }}/kernel-diagnostics/
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Retain complete sealed output in a private repository
         if: github.event.repository.private == true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: kernel-build-probe-${{ github.sha }}
+          name: kernel-build-probe
           path: ${{ runner.temp }}/kernel-output/
           retention-days: 3
           compression-level: 0
+          if-no-files-found: error
+      - name: Produce minimal public evidence from verified local bundle
+        if: github.event.repository.private == false
+        env:
+          BUILD_VARIANT: a
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/build_ci_evidence.py --root "$PWD" --commit "$(git rev-parse HEAD)" \
+            record --out "$RUNNER_TEMP/kernel-output" --variant "$BUILD_VARIANT" \
+            --output "$RUNNER_TEMP/kernel-evidence.json"
+      - name: Retain only public-safe package hashes and input fingerprints
+        if: github.event.repository.private == false
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kernel-build-probe-evidence
+          path: ${{ runner.temp }}/kernel-evidence.json
+          retention-days: 3
           if-no-files-found: error
