@@ -192,6 +192,17 @@ class Integrity(unittest.TestCase):
             self.make_deb(path,pkg,arch,VERSION,rust_layout=files)
             with self.assertRaises(ValueError): p.payload(path,pkg,KREL)
 
+    def test_validation_reports_multiple_failed_archives(self):
+        bad=[]
+        for prefix,omit in (('linux-image-unsigned-','vmlinuz'),
+                            ('linux-lib-rust-','libkernel.rmeta')):
+            name,(pkg,arch)=next((n,v) for n,v in EXPECTED.items() if v[0].startswith(prefix))
+            self.make_deb(self.src/name,pkg,arch,VERSION,omit=omit)
+            bad.append(name)
+        with self.assertRaises(ValueError) as caught:
+            p.validate_packages(self.src,ABI)
+        self.assertTrue(all(name in str(caught.exception) for name in bad))
+
     def test_abi_boundaries(self):
         for abi in ('4344', '44', '9999', '4345;bad', '04345'):
             with self.assertRaises(ValueError): p.bundle_spec(abi)
