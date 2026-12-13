@@ -9,6 +9,12 @@
   change release assets or manifests. Add strict historical source
   candidate reconstruction from pinned tags and verified Ubuntu source;
   generated packaging and actual binary correspondence remain unverified.
+- Run 49077910927 reconstructed all four historical patch-layer
+  candidates; pin their tree/delta fingerprints. Extend historical
+  inspection to common-header byte overlap and exact config hashes.
+  Retain all historical binary downloads as directed by the maintainer;
+  preserve original assets, manifests and tags while addressing the
+  outstanding integrity and source-delivery obligations.
 - Correction 15 (in progress): record historical release and asset
   metadata (21 Debian archives, eight other assets), verify all eleven
   upstream commit author/subject identities, document original license
