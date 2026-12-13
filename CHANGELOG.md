@@ -39,9 +39,12 @@
   verify all five control names, and validate the actual common-header
   archive before full kernel compilation. Keep strict bundle checks
   and report observed filenames on failure. Revised preparation hashes
-  require independent requalification; the single full-build probe now
-  uses all verified dependency archives. Run 49071684726 passed 193
-  Python tests plus both C++ reference tests.
+  independently matched in runs 49071658564 and 49071648653; pin all
+  four fingerprints and check them before canonical full compilation.
+  Run 49071648653 generated and validated the exact corrected common
+  header archive. Launch full-build probe 49072867170 using the
+  complete verified offline dependency archive environment.
+  Run 49071684726 passed 193 Python tests plus both C++ reference tests.
 - Public build workflows withhold unqualified binary bundles and full
   diagnostic artifacts. Independently rehash actual packages on each
   runner and compare strict allowlisted hash-and-size evidence; retain
