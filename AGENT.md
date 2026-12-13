@@ -42,7 +42,14 @@ addresses, or paths appear here.
   paired comparison without waiving strict byte equality.
   Run 49033507427 returned a successful build command but failed exact
   common-header package collection; no sealed bundle was retained.
-  Probe the pinned common-header rule separately before rebuilding.
+  Probe 49070336528 generated the correct common-header name and
+  architecture but stock Debian version 7.0.0-44.44. Synchronize both
+  master and dpkg changelogs; preserve timestamp, require exact custom
+  version and verify the actual common-header archive before compiling
+  the remaining packages. Never rename a wrong-version archive.
+  Revised prepared-tree and delta reference hashes must be independently
+  requalified. Full-build probe now uses archive-bound offline inputs.
+  Run 49071684726 passed 193 Python methods and both C++ reference tests.
   Public CI must not upload unqualified binaries or full diagnostics.
   Paired runners each rehash their actual five-package bundle and
   publish minimal hash/size evidence; the public comparison is not a
