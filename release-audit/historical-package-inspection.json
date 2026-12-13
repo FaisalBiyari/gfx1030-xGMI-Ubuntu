@@ -1,0 +1,544 @@
+{
+  "workflow_run": 49077710482,
+  "workflow_commit": "5a2160638b9cc646a3cd7de80363af3b5403f6ea",
+  "corresponding_source": "UNVERIFIED",
+  "hardware_qualification": "NOT_TESTED",
+  "notice_review": "INVENTORY_ONLY",
+  "releases": [
+    {
+      "manifest": {
+        "covered_debs": 6,
+        "duplicate_entries": 0,
+        "expected_debs": 6,
+        "malformed_entries": 0,
+        "mismatched_entries": 0,
+        "status": "MATCH",
+        "unknown_entries": 0
+      },
+      "packages": [
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 3,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-buildinfo-7.0.0-4044-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 19,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-4044.44+macpro2019localai+iflbpcidyn07"
+        },
+        {
+          "architecture": "all",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 3,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-headers-7.0.0-4044",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 21656,
+            "regular_notice_files": 3
+          },
+          "version": "7.0.0-4044.44+macpro2019localai+iflbpcidyn07"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 1,
+            "members": 4,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-headers-7.0.0-4044-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 1,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 11012,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-4044.44+macpro2019localai+iflbpcidyn07"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 4,
+            "members": 8,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-image-unsigned-7.0.0-4044-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 12,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-4044.44+macpro2019localai+iflbpcidyn07"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 3,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-lib-rust-7.0.0-4044-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 47,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-4044.44+macpro2019localai+iflbpcidyn07"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 2,
+            "members": 5,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-modules-7.0.0-4044-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 1,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 8206,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-4044.44+macpro2019localai+iflbpcidyn07"
+        }
+      ],
+      "source_correspondence": "UNVERIFIED",
+      "tag": "v1.0.0",
+      "tag_commit": "dc31e136ac23ab25d94e28eccf7b1d597343b970",
+      "verified_assets": 8,
+      "verified_bytes": 230091819
+    },
+    {
+      "manifest": {
+        "covered_debs": 5,
+        "duplicate_entries": 0,
+        "expected_debs": 5,
+        "malformed_entries": 0,
+        "mismatched_entries": 0,
+        "status": "MATCH",
+        "unknown_entries": 0
+      },
+      "packages": [
+        {
+          "architecture": "all",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 3,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-headers-7.0.0-4144",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 21656,
+            "regular_notice_files": 3
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 1,
+            "members": 4,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-headers-7.0.0-4144-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 1,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 11012,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 4,
+            "members": 8,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-image-unsigned-7.0.0-4144-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 12,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 3,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-lib-rust-7.0.0-4144-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 47,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 2,
+            "members": 5,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-modules-7.0.0-4144-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 1,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 8206,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        }
+      ],
+      "source_correspondence": "UNVERIFIED",
+      "tag": "v1.1.0",
+      "tag_commit": "7a90e0e2f5369b71be576312d1bc15ddd0626e41",
+      "verified_assets": 8,
+      "verified_bytes": 230979343
+    },
+    {
+      "manifest": {
+        "covered_debs": 4,
+        "duplicate_entries": 0,
+        "expected_debs": 5,
+        "malformed_entries": 0,
+        "mismatched_entries": 1,
+        "status": "REVIEW_REQUIRED",
+        "unknown_entries": 0
+      },
+      "packages": [
+        {
+          "architecture": "all",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 3,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-headers-7.0.0-4145",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 21656,
+            "regular_notice_files": 3
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 1,
+            "members": 4,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-headers-7.0.0-4145-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 1,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 11012,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 4,
+            "members": 8,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-image-unsigned-7.0.0-4145-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 12,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 3,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-lib-rust-7.0.0-4145-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 47,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 2,
+            "members": 5,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-modules-7.0.0-4145-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 1,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 8206,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        }
+      ],
+      "source_correspondence": "UNVERIFIED",
+      "tag": "v1.2.0",
+      "tag_commit": "7d0a1d7df863e03ed83b9d38e99e55cb1ee0462a",
+      "verified_assets": 6,
+      "verified_bytes": 229219829
+    },
+    {
+      "manifest": {
+        "covered_debs": 5,
+        "duplicate_entries": 0,
+        "expected_debs": 5,
+        "malformed_entries": 0,
+        "mismatched_entries": 0,
+        "status": "MATCH",
+        "unknown_entries": 0
+      },
+      "packages": [
+        {
+          "architecture": "all",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 3,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-headers-7.0.0-4344",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 21656,
+            "regular_notice_files": 3
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 1,
+            "members": 4,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-headers-7.0.0-4344-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 1,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 11012,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 4,
+            "members": 8,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-image-unsigned-7.0.0-4344-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 12,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 3,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-lib-rust-7.0.0-4344-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 47,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        },
+        {
+          "architecture": "amd64",
+          "control": {
+            "buildinfo_files": 0,
+            "config_files": 0,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 2,
+            "members": 5,
+            "regular_notice_files": 0
+          },
+          "license_compliance": "UNVERIFIED",
+          "package": "linux-modules-7.0.0-4344-generic",
+          "payload": {
+            "buildinfo_files": 0,
+            "config_files": 1,
+            "linked_notice_files": 0,
+            "maintainer_scripts": 0,
+            "members": 8206,
+            "regular_notice_files": 1
+          },
+          "version": "7.0.0-44.44"
+        }
+      ],
+      "source_correspondence": "UNVERIFIED",
+      "tag": "v1.3.0",
+      "tag_commit": "6dc33255f468fecd5139c96d9d3784fc35aa6149",
+      "verified_assets": 7,
+      "verified_bytes": 230014378
+    }
+  ],
+  "schema": 1
+}
