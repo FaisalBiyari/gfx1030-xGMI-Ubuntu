@@ -514,6 +514,11 @@ bundles and streams archive members to compare content, metadata and
 ordering. Matching member inventories cannot waive differing archive
 bytes; encoding differences require separate investigation. Run
 49033507427 returned a successful kernel build command but failed exact
-common-header package collection before bundle sealing. Targeted
-pinned-source header packaging investigation is required. Full sealed
-build and paired clean-room reproduction remain unqualified.
+common-header package collection before bundle sealing. Targeted probe
+49070336528 reproduced the problem: correct package name and architecture,
+stock Debian version 7.0.0-44.44. The revised builder synchronizes the
+master and active dpkg changelogs before generating control, preserving
+the source timestamp, verifies all five expected control packages,
+then validates the actual common-header archive before full compilation.
+The changed preparation hashes require new independent qualification.
+Full sealed build and paired clean-room reproduction remain unqualified.
