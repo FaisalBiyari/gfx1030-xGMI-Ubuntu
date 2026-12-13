@@ -8,6 +8,8 @@ on:
       - 'scripts/fetch-locked-build-inputs.sh'
       - 'scripts/dependency_archives.py'
       - 'scripts/build-kernel.sh'
+      - 'scripts/build_changelog.py'
+      - 'scripts/package_integrity.py'
       - 'scripts/build_inputs.py'
       - 'scripts/build_provenance.py'
       - 'scripts/apply-pci-series.py'
@@ -60,12 +62,18 @@ jobs:
                 /work/locked-offline-preparation/SOURCE-DELTA.json /work/locked-offline-preparation/TOOLCHAIN.json
               cd /work/locked-offline-preparation
               cmp input/DEPENDENCY-ARCHIVES.json /repo/build-locks/resolute-amd64-archives.json
+              # The changelog repair intentionally changes prepared/delta evidence.
+              # Keep the old reference documented; record new hashes for independent
+              # comparison, not a false MATCH against the superseded preparation.
               printf "%s\n" \
                 "c4274e95117d8624177568d87a424193008325e603d5563176a150778e43fdb5  SOURCE-TREE-PRISTINE.json" \
-                "2fc22f4f2b9af499bec156ec147504f697f1fe6f26cc6a4f0396253ebebb9706  SOURCE-TREE-PREPARED.json" \
-                "1c244959bf51e505884fa8bd8e1a2a784fa1139eb1650174a52aaa0f0a183bed  SOURCE-DELTA.json" \
                 "dddc6e867282abb17f34108ec7fbcf52a4892e9305dfb23627b35bbb81686813  TOOLCHAIN.json" | sha256sum -c -
-              echo "OFFLINE_ARCHIVE_BOUND_PREPARATION=MATCH; KERNEL_BUILD=NOT_TESTED"
+              if test -f /repo/build-locks/prepared-source.SHA256SUMS; then
+                sha256sum -c /repo/build-locks/prepared-source.SHA256SUMS
+                echo "OFFLINE_ARCHIVE_BOUND_PREPARATION=MATCH; KERNEL_BUILD=NOT_TESTED"
+              else
+                echo "REVISED_PREPARATION_REFERENCE=OBSERVED; INDEPENDENT_MATCH=NOT_TESTED"
+              fi
               # Probe the failed common-header package separately before another
               # expensive full compile. Print the exact pinned packaging rules
               # and actual output locations, not guessed package names.
@@ -82,5 +90,9 @@ jobs:
                 printf "%s\n" "$package"
                 dpkg-deb -f "$package" Package Version Architecture
               done
-              echo COMMON_HEADER_PROBE=COMPLETE
+              python3 /repo/scripts/build_changelog.py verify --source "$PWD" --abi 4345
+              test "$(dpkg-parsechangelog -S Version)" = 7.0.0-4345.44+macpro2019localai+iflbpcidyn10
+              python3 /repo/scripts/package_integrity.py check-common-header --abi 4345 \
+                --file ../linux-headers-7.0.0-4345_7.0.0-4345.44+macpro2019localai+iflbpcidyn10_all.deb
+              echo COMMON_HEADER_PROBE=PASS
             '
