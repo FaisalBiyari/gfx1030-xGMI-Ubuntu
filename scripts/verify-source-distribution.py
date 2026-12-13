@@ -213,6 +213,15 @@ def verify(source,out,repo,build_digest,review_digest):
         path=source/name
         inputs.require(regular(path,MAX_TAR)==entry["size"] and inputs.digest(path)==entry["sha256"],
                        "reviewed source artifact mismatch: "+name)
+    for relative,digest in (
+        ("build-locks/linux-7.0.0-44.44.json",record["source_lock_sha256"]),
+        ("build-locks/resolute-amd64-dependencies.json",record["dependency_lock_sha256"]),
+        ("build-locks/resolute-amd64-archives.json",record["artifacts"]["DEPENDENCY-ARCHIVES.json"]["sha256"]),
+    ):
+        raw=subprocess.check_output(["git","-C",str(repo),"show",record["repo_commit"]+":"+relative],
+                                    timeout=30)
+        inputs.require(hashlib.sha256(raw).hexdigest()==digest,
+                       "build lock not identical to exact Git commit: "+relative)
     lock=inputs.read_lock(out/"SOURCE-LOCK.json",record["source_lock_sha256"])
     inputs.verify_bundle(lock,source/"base")
     prepared=tar_inventory(source/"prepared-source.tar.gz")
@@ -223,7 +232,7 @@ def verify(source,out,repo,build_digest,review_digest):
     project=tar_inventory(source/"project-source.tar",git=True)
     inputs.require(project==git_inventory(repo,record["repo_commit"]),
                    "project archive differs from exact Git tree")
-    for name in ("LICENSE","scripts/build-kernel.sh","scripts/install-kernel.sh"):
+    for name in ("LICENSE","scripts/build-kernel.sh","scripts/install-debs.sh"):
         inputs.require(name in project,"missing project license/build/install input: "+name)
     if "additional-source.tar.gz" in entries:
         tar_inventory(source/"additional-source.tar.gz")
