@@ -1,0 +1,214 @@
+{
+  "schema": 1,
+  "scope": "Historical release API metadata; not independent archive verification or corresponding source attestation.",
+  "observed_date": "2026-12-13",
+  "repository": "FaisalBiyari/gfx1030-xGMI-Ubuntu",
+  "releases": [
+    {
+      "tag": "v1.0.0",
+      "tag_commit": "dc31e136ac23ab25d94e28eccf7b1d597343b970",
+      "release_id": 457773807,
+      "source_status": "UNVERIFIED_CORRESPONDENCE",
+      "assets": [
+        {
+          "name": "linux-buildinfo-7.0.0-4044-generic_7.0.0-4044.44+macpro2019localai+iflbpcidyn07_amd64.deb",
+          "id": 790816644,
+          "size": 975174,
+          "github_reported_sha256": "224dc5e2905db9ab3eea05f21fc8bc0eebeb6fbd9f4b05c72178715159e07739"
+        },
+        {
+          "name": "linux-headers-7.0.0-4044_7.0.0-4044.44+macpro2019localai+iflbpcidyn07_all.deb",
+          "id": 790816661,
+          "size": 15265328,
+          "github_reported_sha256": "c905a6679bd29675c6685aee7e9d377cc5c6944a6230e22f743a5ea43e62e0fc"
+        },
+        {
+          "name": "linux-headers-7.0.0-4044-generic_7.0.0-4044.44+macpro2019localai+iflbpcidyn07_amd64.deb",
+          "id": 790816623,
+          "size": 4616768,
+          "github_reported_sha256": "11a9776d052d0ed2c27c2cae266ddd38183356b7bd4397d8bef6ce5800a34f79"
+        },
+        {
+          "name": "linux-image-unsigned-7.0.0-4044-generic_7.0.0-4044.44+macpro2019localai+iflbpcidyn07_amd64.deb",
+          "id": 790816641,
+          "size": 17868992,
+          "github_reported_sha256": "60419eac7955a2ba31213d813c1531525d04c0612bea0357b3c7284fdc69d485"
+        },
+        {
+          "name": "linux-lib-rust-7.0.0-4044-generic_7.0.0-4044.44+macpro2019localai+iflbpcidyn07_amd64.deb",
+          "id": 790816647,
+          "size": 39426882,
+          "github_reported_sha256": "35fc8dc0a17e4faefa17b716d7e83032cc666ad770e3ec85492f1e3ac5105bae"
+        },
+        {
+          "name": "linux-modules-7.0.0-4044-generic_7.0.0-4044.44+macpro2019localai+iflbpcidyn07_amd64.deb",
+          "id": 790816748,
+          "size": 151937260,
+          "github_reported_sha256": "cbad1a6cbf3cf7270800cb1709b73ba7cdf99f1242febced89fdbf7a8778ae5e"
+        },
+        {
+          "name": "MANIFEST.txt",
+          "id": 790816989,
+          "size": 479,
+          "github_reported_sha256": "68fc5a1e75aaf30fe01f703566f9128115db3d42ec55f89a4fb41226cc13ec5a"
+        },
+        {
+          "name": "SHA256SUMS",
+          "id": 790816931,
+          "size": 936,
+          "github_reported_sha256": "d61be03dcdac873711d07d57b4f193bccfef197701d43d3db6b52b252fa7c35e"
+        }
+      ]
+    },
+    {
+      "tag": "v1.1.0",
+      "tag_commit": "7a90e0e2f5369b71be576312d1bc15ddd0626e41",
+      "release_id": 458143388,
+      "source_status": "UNVERIFIED_CORRESPONDENCE",
+      "assets": [
+        {
+          "name": "all-patches-vs-pristine.diff",
+          "id": 791642611,
+          "size": 8773,
+          "github_reported_sha256": "96afd61a6e04d0784c66c09881346c5c4cdc6591a0cc7152348c3509a01a8e73"
+        },
+        {
+          "name": "linux-headers-7.0.0-4144_7.0.0-44.44_all.deb",
+          "id": 791642177,
+          "size": 15267368,
+          "github_reported_sha256": "178a7b36c1d8297df5f56cf839cd8cb296306e50d2d6525314400f130f2b0bac"
+        },
+        {
+          "name": "linux-headers-7.0.0-4144-generic_7.0.0-44.44_amd64.deb",
+          "id": 791642179,
+          "size": 4560364,
+          "github_reported_sha256": "7752fd326e7fac9c3f2f406c71b440a5c1057dba70421eb442462b2323721517"
+        },
+        {
+          "name": "linux-image-unsigned-7.0.0-4144-generic_7.0.0-44.44_amd64.deb",
+          "id": 791642164,
+          "size": 17868992,
+          "github_reported_sha256": "23ed60abcc071e480fc9a854064d412e3a91aedc65ac9f4d4895620c6a241f42"
+        },
+        {
+          "name": "linux-lib-rust-7.0.0-4144-generic_7.0.0-44.44_amd64.deb",
+          "id": 791642191,
+          "size": 39424936,
+          "github_reported_sha256": "6fdb8f45fcfba7e788e9d840c49c20d527b2166a1cc286aa97d61d1069ee9ab7"
+        },
+        {
+          "name": "linux-modules-7.0.0-4144-generic_7.0.0-44.44_amd64.deb",
+          "id": 791642189,
+          "size": 153847912,
+          "github_reported_sha256": "26a73aa2120e292dbf3b41f1fb36b193b786d9afe7918179a9c96df15ebc254e"
+        },
+        {
+          "name": "MANIFEST.txt",
+          "id": 791642447,
+          "size": 385,
+          "github_reported_sha256": "7f8aeb9a7314cea4c92394761c29c14a692339558c24e205b5357e1cc5cdfd10"
+        },
+        {
+          "name": "SHA256SUMS",
+          "id": 791642559,
+          "size": 613,
+          "github_reported_sha256": "9069fa675ca8fadb80b208e4f7642a827838486ada29dd0748fdd337de4b7b7e"
+        }
+      ]
+    },
+    {
+      "tag": "v1.2.0",
+      "tag_commit": "7d0a1d7df863e03ed83b9d38e99e55cb1ee0462a",
+      "release_id": 459299478,
+      "source_status": "UNVERIFIED_CORRESPONDENCE",
+      "assets": [
+        {
+          "name": "linux-headers-7.0.0-4145_7.0.0-44.44_all.deb",
+          "id": 795510479,
+          "size": 15266576,
+          "github_reported_sha256": "ecf0f20770c8ba66473589cfe269e391cb32d2fe26698ad2f642c787714936c1"
+        },
+        {
+          "name": "linux-headers-7.0.0-4145-generic_7.0.0-44.44_amd64.deb",
+          "id": 795510470,
+          "size": 4610216,
+          "github_reported_sha256": "95f07474635087244220f3fbd5bf9e0617e623f157087e0c468b340aaa7bbdd8"
+        },
+        {
+          "name": "linux-image-unsigned-7.0.0-4145-generic_7.0.0-44.44_amd64.deb",
+          "id": 795510466,
+          "size": 17868992,
+          "github_reported_sha256": "ec63c1c0d99620c1f2f8e9cab578557082d466e5a17714cee4a6f9982934023f"
+        },
+        {
+          "name": "linux-lib-rust-7.0.0-4145-generic_7.0.0-44.44_amd64.deb",
+          "id": 795510486,
+          "size": 39497932,
+          "github_reported_sha256": "0a03dc5dd1f6f7db196aa0e10bfffc537df66e56e0585a5f3151ecc979ffe139"
+        },
+        {
+          "name": "linux-modules-7.0.0-4145-generic_7.0.0-44.44_amd64.deb",
+          "id": 795510469,
+          "size": 151975500,
+          "github_reported_sha256": "0f909159bd277cea83ee66133786ad8dce3809eaa935ec6532bdc6f488f41f85"
+        },
+        {
+          "name": "SHA256SUMS",
+          "id": 795510689,
+          "size": 613,
+          "github_reported_sha256": "818e829f950dc6224eb9f179b7902bd763b25a2d4818179e0013122a5dbf0673"
+        }
+      ]
+    },
+    {
+      "tag": "v1.3.0",
+      "tag_commit": "6dc33255f468fecd5139c96d9d3784fc35aa6149",
+      "release_id": 459926460,
+      "source_status": "UNVERIFIED_CORRESPONDENCE",
+      "assets": [
+        {
+          "name": "linux-headers-7.0.0-4344_7.0.0-44.44_all.deb",
+          "id": 797798770,
+          "size": 15265590,
+          "github_reported_sha256": "c10f0bbd07a28d702535561bc6ad411b305c9d4d2a2a8e85ece69b376c76b4cf"
+        },
+        {
+          "name": "linux-headers-7.0.0-4344-generic_7.0.0-44.44_amd64.deb",
+          "id": 797798732,
+          "size": 4612102,
+          "github_reported_sha256": "e783198abab250d28a0f6d1130247c34a498f27f31813f7e20d237fe47dc22ca"
+        },
+        {
+          "name": "linux-image-unsigned-7.0.0-4344-generic_7.0.0-44.44_amd64.deb",
+          "id": 797798771,
+          "size": 17868992,
+          "github_reported_sha256": "cf85470ddb1b336564e46f7020e01db2a5fd9f6120c06e084d8a1efd02a93279"
+        },
+        {
+          "name": "linux-lib-rust-7.0.0-4344-generic_7.0.0-44.44_amd64.deb",
+          "id": 797798749,
+          "size": 39429936,
+          "github_reported_sha256": "062882fa59c58d8f3085fd2368b8e5b935b0ad1929951b281dfd3cf55d7b6982"
+        },
+        {
+          "name": "linux-modules-7.0.0-4344-generic_7.0.0-44.44_amd64.deb",
+          "id": 797798746,
+          "size": 152835436,
+          "github_reported_sha256": "2e0bbd21923eb8c34b070afa0527781d390e53ad840a39f9afa96c7b6bf7359f"
+        },
+        {
+          "name": "RELEASE-NOTES.md",
+          "id": 797992244,
+          "size": 1636,
+          "github_reported_sha256": "30c7dc144359797838c1de9859a9b473543626f4c17ae21331b2b2646ee459d8"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "id": 797799182,
+          "size": 686,
+          "github_reported_sha256": "95598635b55ada3a0d88fd7963ea21c0ebb710aa87e7d4842df510d2a7ee846f"
+        }
+      ]
+    }
+  ]
+}
