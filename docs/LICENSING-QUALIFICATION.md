@@ -1,0 +1,151 @@
+# Correction 15 — Licensing and corresponding-source qualification (in progress)
+
+This is an engineering evidence record, not a legal opinion or a
+declaration that all distributed artifacts comply. The repository is
+public. Source development and binary publication are separate gates.
+Do not publish a new kernel bundle until its corresponding source,
+third-party notices and provenance have been qualified.
+
+## License scope
+
+The root [LICENSE](../LICENSE) contains GNU GPL version 2. Linux as a
+whole is GPL version 2 only, with its documented syscall exception;
+individual kernel files can have different compatible licenses and
+exceptions. Keep original copyright, license and exception notices
+in the corresponding source and preserve upstream authorship.
+Do not replace the kernel's COPYING or LICENSES/ hierarchy with this
+repository's root license. Independently review the Ubuntu packaging,
+Rust-related payloads, generated headers, firmware if included, and
+any other bundled material for their actual terms.
+
+References: [Linux kernel licensing rules](https://docs.kernel.org/process/license-rules.html)
+and [GNU GPL version 2](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html).
+GPLv2 section 3 governs object-code distribution and provides alternative
+source-delivery mechanisms. In particular, a version tag and an upstream
+URL do not by themselves demonstrate that the source supplied corresponds
+to the distributed modified executable. Prefer equivalent access to
+complete corresponding source alongside every published binary bundle.
+Do not assert a valid written source offer unless its actual terms,
+duration, delivery capability and accompanying notice are established.
+
+## Upstream attribution inventory
+
+The eleven vendored upstream patch commit identities in
+[patches/pci-series.txt](../patches/pci-series.txt) were checked against
+the torvalds/linux GitHub commit metadata on 2026-12-13. Their original
+author and subject match the preserved mail-format patch headers.
+
+| Upstream commit | Author |
+| --- | --- |
+| [92427ab4](https://github.com/torvalds/linux/commit/92427ab4378faa168d6953d0f8574b8fc1edcc14) | Ahmed Naseef |
+| [edfaa81d](https://github.com/torvalds/linux/commit/edfaa81d5da5fbfe3c73fece3ca0417a04cc4ba2) | Ilpo Järvinen |
+| [f699bcc8](https://github.com/torvalds/linux/commit/f699bcc8bcdf99565928a7b1fc7ee656f6c81815) | Ilpo Järvinen |
+| [66475b5d](https://github.com/torvalds/linux/commit/66475b5dc4e4f88f1ed6f403067e08bd90286af5) | Ilpo Järvinen |
+| [0734cb24](https://github.com/torvalds/linux/commit/0734cb2412f5fdc06fac6c1e6f3046085a4fdf23) | Ilpo Järvinen |
+| [4dd6e1aa](https://github.com/torvalds/linux/commit/4dd6e1aa35dcf616805eaf330bd731fd8f0da6d1) | Ilpo Järvinen |
+| [3fa40d30](https://github.com/torvalds/linux/commit/3fa40d305ba185882479ee90ff71b9034622bf85) | Ilpo Järvinen |
+| [38ec53e1](https://github.com/torvalds/linux/commit/38ec53e16fe51c427bd1c7ed50be2bcc3db4f01a) | Ilpo Järvinen |
+| [8bbe8cec](https://github.com/torvalds/linux/commit/8bbe8cec891f88dd3de8cae44812a884e10f1446) | Ilpo Järvinen |
+| [9036bd0e](https://github.com/torvalds/linux/commit/9036bd0efcb6162a77f3bf9bacbafba7686c7275) | Ilpo Järvinen |
+| [8cb08166](https://github.com/torvalds/linux/commit/8cb081667377709f4924ab6b3a88a0d7a761fe91) | Ilpo Järvinen |
+
+Preserve all sign-off, review and other attribution trailers, not just
+the primary author. This metadata comparison is not an independent
+byte-for-byte comparison with the original upstream patch objects.
+
+Local changes are distinguished from upstream commits:
+
+- IFLB/XGMI: local AMDGPU changes. Recover original contribution
+  history and notices, including the historical all-in-one builder.
+- PCI child-window alignment: local adaptation credited in the patch
+  to N. Britton's bridge-window analysis and Ilpo Järvinen's alignment
+  proposals. Keep the discussion links in its header. Verify the
+  precise originating revisions and retain applicable notices.
+- VM and bare-metal P2PDMA: local changes to upstream Linux PCI code;
+  retain underlying kernel notices and review historical contributions.
+- V620 power range: attributed in the patch to
+  [BlivionIaG/v620_toolbox](https://github.com/blivioniag/v620_toolbox).
+  Its publicly visible README distinguishes the repository's GPLv3
+  license from its GPLv2 kernel patches and refers to a per-file NOTICE.
+  The exact historical originating revision and NOTICE have not yet
+  been retrieved and verified. Do not assume that the toolbox's other
+  scripts or documentation can be relicensed as GPLv2-only.
+
+Do not invent copyright holders or sign-offs. Add precise SPDX notices
+to project-owned files only after reviewing provenance and authority.
+Preserve any different terms on incorporated material.
+
+## Existing public binary releases — unresolved
+
+The [historical asset inventory](../release-audit/historical-assets.json)
+records the observed GitHub release IDs, tag commits, asset IDs, sizes
+and GitHub-reported SHA-256 digests. It is metadata, not a download,
+payload audit, proof of authenticity, or proof of source correspondence.
+
+| Tag | ABI | Debian archives | Other assets | Tag commit |
+| --- | --- | ---: | ---: | --- |
+| v1.0.0 | 4044 | 6 | 2 | dc31e136ac23ab25d94e28eccf7b1d597343b970 |
+| v1.1.0 | 4144 | 5 | 3 | 7a90e0e2f5369b71be576312d1bc15ddd0626e41 |
+| v1.2.0 | 4145 | 5 | 1 | 7d0a1d7df863e03ed83b9d38e99e55cb1ee0462a |
+| v1.3.0 | 4344 | 5 | 2 | 6dc33255f468fecd5139c96d9d3784fc35aa6149 |
+
+All four tags retain patches and build/installation scripts. No complete
+Ubuntu source archive or independently verified corresponding-source
+bundle was identified in these release assets or tagged trees. The
+v1.1.0 partial source diff is not sufficient evidence of completeness.
+The older builders permitted source-tree reuse and unversioned
+dependency fallback; the v1.3.0 builder also rewrites module package
+dependencies after building. The historical binaries are not outputs of
+the current locked builder. The currently verified Ubuntu source lock
+is a candidate base for reconstruction, not proof of the exact
+historical source, configuration, packaging transformations or binaries.
+
+Source correspondence status for all 21 historical Debian archives:
+UNVERIFIED. The existing release notes also contain superseded
+installation and isolation-reducing advice. Do not recommend these
+binaries for new installations. Prior availability, current source
+development or a warning alone cannot resolve source-delivery
+obligations for an existing distribution.
+
+Maintainer action: promptly review whether continued public binary
+distribution should be suspended until complete matching source can
+be offered. Keep the source repository public. Preserve original
+release evidence privately before changing availability; do not
+silently replace historical packages or move tags. Review applicable
+license obligations, including prior distributions, with qualified
+counsel as appropriate. This audit has not changed the release assets,
+their descriptions or visibility.
+
+## Required corresponding-source record for each ABI
+
+For each historical distribution, recover the exact original source
+archives or full source tree, every local modification and generated
+configuration/packaging input, build and installation scripts, original
+license/copyright notices and any separately licensed material.
+Obtain the original build workspace or other primary evidence where
+possible. Independently download and hash each actual release asset,
+inspect Debian control and payloads without installing them, and
+correlate the recovered source, packaging and build identity with
+the distributed files. Record differences and unresolved inputs.
+A reconstruction using today's corrected scripts is not evidence of
+what produced an earlier release.
+
+For future binaries, retain the verified base source archives and
+complete prepared source, repository commit, all scripts/configuration,
+license notices and build evidence before sealing the distribution.
+Verify that an independently obtained complete corresponding-source
+bundle can be unpacked and used to reconstruct the reviewed source,
+and that the publication mechanism gives recipients access to the
+matching source. Record exact source and binary identities and
+validate the final publication links. Keep signed provenance and
+hardware qualification as separate gates.
+
+## Current gates
+
+- Done: historical release/tag and reported asset identity inventory;
+  upstream patch author and subject metadata verification.
+- Open: full third-party origin and per-file license review, exact
+  historical source reconstruction, independent binary payload audit,
+  source-delivery compliance remediation, and enforceable new-release
+  corresponding-source publication gate.
+- No new binary release is authorized by this document.
