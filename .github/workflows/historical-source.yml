@@ -1,4 +1,4 @@
-name: Historical source candidate reconstruction
+name: Historical source candidate and payload correlation
 on:
   workflow_dispatch:
   push:
@@ -6,6 +6,10 @@ on:
       - '.github/workflows/historical-source.yml'
       - 'scripts/reconstruct-historical-source.py'
       - 'tests/test-historical-source.py'
+      - 'scripts/correlate-historical-source.py'
+      - 'tests/test-historical-correlation.py'
+      - 'scripts/audit-historical-assets.py'
+      - 'release-audit/historical-assets.json'
       - 'build-locks/linux-7.0.0-44.44.json'
 permissions:
   contents: read
@@ -26,6 +30,8 @@ jobs:
           set -Eeuo pipefail
           python3 -m py_compile scripts/reconstruct-historical-source.py tests/test-historical-source.py
           python3 tests/test-historical-source.py
+          python3 -m py_compile scripts/correlate-historical-source.py tests/test-historical-correlation.py
+          python3 tests/test-historical-correlation.py
       - name: Acquire exact authenticated-source-lock archive bytes
         shell: bash
         run: |
@@ -41,7 +47,7 @@ jobs:
             --lock build-locks/linux-7.0.0-44.44.json \
             --sha256 209c0cf6da7b54f3d207f983900cf39cd3162ed5a9b1e42aa6aeac6bed8410a2 \
             --bundle "$RUNNER_TEMP/historical-base"
-      - name: Reconstruct all four historical patch-layer candidates
+      - name: Reconstruct all four candidates and correlate historical header and configuration bytes
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -50,11 +56,11 @@ jobs:
           rc=0
           for tag in v1.0.0 v1.1.0 v1.2.0 v1.3.0; do
             work="$RUNNER_TEMP/source-candidate-$tag"
-            python3 scripts/reconstruct-historical-source.py --repo "$PWD" \
+            python3 scripts/correlate-historical-source.py --repo "$PWD" \
               --bundle "$RUNNER_TEMP/historical-base" --tag "$tag" \
               --workspace "$work" || rc=1
             # Ephemeral runner-owned path, never a host source directory.
             rm -rf -- "$work"
           done
           test "$rc" = 0
-          echo 'HISTORICAL_CANDIDATES=RECONSTRUCTED; SOURCE_CORRESPONDENCE=UNVERIFIED'
+          echo 'HISTORICAL_SOURCE_OVERLAP=INSPECTED; SOURCE_CORRESPONDENCE=UNVERIFIED'
