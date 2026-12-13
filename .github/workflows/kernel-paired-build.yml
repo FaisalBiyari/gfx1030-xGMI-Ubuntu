@@ -89,14 +89,15 @@ jobs:
               sha256sum /qualification-output/BUILD-PROVENANCE.json
             '
       - name: Retain bounded diagnostic logs if compilation fails
-        if: failure()
+        if: failure() && github.event.repository.private == true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: kernel-failure-${{ matrix.build }}
           path: ${{ runner.temp }}/kernel-diagnostics/
           retention-days: 3
           if-no-files-found: ignore
-      - name: Retain complete sealed output for byte comparison
+      - name: Retain complete sealed output for byte comparison in a private repository
+        if: github.event.repository.private == true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: kernel-pair-${{ matrix.build }}
@@ -104,7 +105,26 @@ jobs:
           retention-days: 3
           compression-level: 0
           if-no-files-found: error
+      - name: Produce minimal public evidence from verified local bundle
+        if: github.event.repository.private == false
+        env:
+          BUILD_VARIANT: ${{ matrix.build }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/build_ci_evidence.py --root "$PWD" --commit "$(git rev-parse HEAD)" \
+            record --out "$RUNNER_TEMP/kernel-output" --variant "$BUILD_VARIANT" \
+            --output "$RUNNER_TEMP/kernel-evidence.json"
+      - name: Retain only public-safe package hashes and input fingerprints
+        if: github.event.repository.private == false
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kernel-evidence-${{ matrix.build }}
+          path: ${{ runner.temp }}/kernel-evidence.json
+          retention-days: 3
+          if-no-files-found: error
   compare:
+    if: github.event.repository.private == true
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -152,3 +172,25 @@ jobs:
           path: ${{ runner.temp }}/package-difference-report.json
           retention-days: 3
           if-no-files-found: ignore
+  compare-public-evidence:
+    if: github.event.repository.private == false
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: kernel-evidence-*
+          path: ${{ runner.temp }}/paired-evidence
+          merge-multiple: false
+      - name: Compare independently rehashed package evidence without publishing binaries
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/build_ci_evidence.py --root "$PWD" --commit "$(git rev-parse HEAD)" compare \
+            "$RUNNER_TEMP/paired-evidence/kernel-evidence-a/kernel-evidence.json" \
+            "$RUNNER_TEMP/paired-evidence/kernel-evidence-b/kernel-evidence.json"
+          echo 'PAIRED_KERNEL_HASHES=MATCH; CROSS_RUNNER_RAW_ARCHIVE_REHASH=NOT_PERFORMED; HARDWARE_QUALIFICATION=NOT_TESTED'
