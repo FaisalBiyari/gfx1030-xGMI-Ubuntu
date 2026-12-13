@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Correction 15: independently download/hash all 29 historical assets
+  (920,305,369 bytes), verify all 21 Debian control identities, and
+  inventory notice/configuration files without installing packages.
+  Runs 49077710482 and 49077971613 confirm one published checksum
+  mismatch: the v1.2.0 modules archive. Record both digests; do not
+  change release assets or manifests. Add strict historical source
+  candidate reconstruction from pinned tags and verified Ubuntu source;
+  generated packaging and actual binary correspondence remain unverified.
 - Correction 15 (in progress): record historical release and asset
   metadata (21 Debian archives, eight other assets), verify all eleven
   upstream commit author/subject identities, document original license
