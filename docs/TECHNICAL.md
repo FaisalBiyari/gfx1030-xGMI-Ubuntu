@@ -502,14 +502,18 @@ only verified read-only archives and empty APT source/index lists.
 Archive evidence is incorporated into sealed build provenance when
 supplied; paired qualification requires matching archive locks.
 The explicitly triggered paired workflow uses independent runners,
-distinct workspaces and actual package bytes, not merely reported
-hashes. Offline installation and source preparation passed in run 49033920028;
+distinct workspaces and rehashes actual package bytes on each runner.
+For public repositories only minimal allowlisted evidence is retained;
+no raw bundles or full diagnostic artifacts are uploaded. A public
+hash match is not a separate raw-archive rehash or attestation. Offline installation and source preparation passed in run 49033920028;
 all four reference source/delta/toolchain hashes matched. The stricter
 archive-bound preparation uses the same acquisition and archive inputs
 as the paired workflow; run 49034872172 passed all four reference hash
 checks. The read-only package difference diagnostic verifies both sealed
 bundles and streams archive members to compare content, metadata and
 ordering. Matching member inventories cannot waive differing archive
-bytes; encoding differences require separate investigation. Full
-compilation and paired clean-room package reproduction remain distinct,
-unqualified gates.
+bytes; encoding differences require separate investigation. Run
+49033507427 returned a successful kernel build command but failed exact
+common-header package collection before bundle sealing. Targeted
+pinned-source header packaging investigation is required. Full sealed
+build and paired clean-room reproduction remain unqualified.
