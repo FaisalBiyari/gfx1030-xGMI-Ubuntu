@@ -294,6 +294,18 @@ if [[ "$BUILD_PREPARE_ONLY" == 1 ]]; then
   echo 'SOURCE_PREPARATION=PASS; KERNEL_BUILD=NOT_TESTED'
   exit 0
 fi
+# The canonical full-build ABI must reproduce the independently observed
+# preparation before spending resources on compilation. Preparation-only
+# runs can establish new reference evidence after a reviewed source change.
+if [[ "$CUSTOM_ABI_NUM" == 4345 ]]; then
+  [[ -f "$ROOT/build-locks/prepared-source.SHA256SUMS" ]] ||
+    die 'canonical preparation reference missing'
+  (cd "$WORK" && sha256sum --strict -c "$ROOT/build-locks/prepared-source.SHA256SUMS") ||
+    die 'canonical prepared source or toolchain differs from approved reference'
+  echo 'CANONICAL_PREPARATION=VERIFIED'
+else
+  info 'alternate ABI: canonical preparation fingerprints not applicable'
+fi
 banner 'COMMON HEADER PACKAGE PREFLIGHT'
 HEADER_LOG="$WORK/common-headers.log"
 fakeroot debian/rules binary-headers do_linux_main_modules_depends=false > "$HEADER_LOG" 2>&1 ||
