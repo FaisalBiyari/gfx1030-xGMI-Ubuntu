@@ -132,14 +132,16 @@ binaries for new installations. Prior availability, current source
 development or a warning alone cannot resolve source-delivery
 obligations for an existing distribution.
 
-Maintainer action: promptly review whether continued public binary
-distribution should be suspended until complete matching source can
-be offered. Keep the source repository public. Preserve original
-release evidence privately before changing availability; do not
-silently replace historical packages or move tags. Review applicable
-license obligations, including prior distributions, with qualified
-counsel as appropriate. This audit has not changed the release assets,
-their descriptions or visibility.
+Maintainer direction (2026-12-13): keep the source repository and all
+existing historical binary downloads public and available while
+remediation continues. Preserve all existing asset identities, checksum
+manifests, release descriptions and tags. Do not suspend, delete,
+silently replace or republish a historical binary or move a tag during
+this audit. Availability is not a compliance or safety determination;
+the documented checksum defect and unresolved source-delivery obligations
+remain open. Prioritize making complete matching source available and
+review applicable licensing obligations, including prior distributions,
+with qualified counsel as appropriate.
 
 ## Required corresponding-source record for each ABI
 
@@ -164,8 +166,24 @@ build-identity edits. It never executes a legacy installer or builder.
 The resulting source tree and delta are candidate evidence only: strict
 patch application can reveal historical drift; generated control,
 actual build configuration, post-build repacking and binary
-correspondence are not established. Workflow 49077910927 exercises
-this reconstruction without publishing raw source or binary artifacts.
+correspondence are not established. Workflow 49077910927 completed
+successfully for all four candidates, including six regression tests.
+All four pristine inventories match the authenticated base reference.
+The complete candidate fingerprints are in
+[historical-source-candidates.json](../release-audit/historical-source-candidates.json).
+The ten original upstream patches were either applied or verified as
+already present (edfaa81d), and all historical local patches applied.
+The source-tree delta includes 22, 24, 25 and 25 changed paths,
+respectively, for ABIs 4044, 4144, 4145 and 4344.
+
+The extended read-only correlation workflow checks reconstructed source
+against actual regular common-header file bytes, fingerprints exact
+generic-header and boot configurations and inventories notice hashes.
+It does not extract or run the package scripts. Header overlap and
+configuration agreement provide limited supporting evidence; neither
+proves what produced the binary kernel or resolves all third-party
+terms. The correlation implementation does not recover the full
+historical build workspace, generated packaging or repack history.
 Retain recovered original build evidence and compare it before offering
 any candidate as corresponding source.
 
@@ -183,7 +201,8 @@ hardware qualification as separate gates.
 
 - Done: historical tag/asset identity inventory, independent byte and
   Debian identity inspection of all 29 assets and 21 packages, notice
-  filename inventory, and upstream patch author/subject metadata checks.
+  filename inventory, upstream patch author/subject metadata checks,
+  and four successful historical patch-layer source reconstructions.
 - Open: v1.2.0 manifest remediation, exact historical source
   correspondence, actual notice content and third-party origin review,
   source-delivery compliance remediation, and enforceable new-release
