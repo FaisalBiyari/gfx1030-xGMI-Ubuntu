@@ -218,14 +218,21 @@ def validate_packages(directory, abi):
     require({p.name for p in directory.iterdir() if p.name.endswith('.deb')} == expected.keys(),
             'package directory is not the exact expected set')
     fields = []
+    failures = []
     for name, (pkg, arch) in expected.items():
         path = directory / name
-        require(stat.S_ISREG(path.lstat().st_mode), 'nonregular package: ' + name)
-        f = metadata(path, pkg, arch, version)
-        require(not any('linux-main-modules-' in f.get(key, '') for key in ('depends', 'pre-depends')),
-                'unresolved archive-only companion dependency: ' + name)
-        fields.append(f)
-        payload(path, pkg, krel)
+        try:
+            require(stat.S_ISREG(path.lstat().st_mode), 'nonregular package: ' + name)
+            f = metadata(path, pkg, arch, version)
+            require(not any('linux-main-modules-' in f.get(key, '') for key in ('depends', 'pre-depends')),
+                    'unresolved archive-only companion dependency: ' + name)
+            payload(path, pkg, krel)
+            fields.append(f)
+        except (ValueError, OSError, subprocess.SubprocessError, tarfile.TarError) as exc:
+            # Check every expected archive in one pass so a failed expensive
+            # build reports all independently detected package failures.
+            failures.append(f'{name}: {exc}')
+    require(not failures, 'package validation failed: ' + '; '.join(failures))
     return fields
 
 
