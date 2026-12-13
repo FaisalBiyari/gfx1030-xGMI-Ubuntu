@@ -6,6 +6,17 @@ addresses, or paths appear here.
 
 ## Release engineering
 
+- Correction 15 is in progress independently of the active Correction 14
+  compilation. See `docs/LICENSING-QUALIFICATION.md` and
+  `release-audit/historical-assets.json`. The four public historical
+  releases contain 21 Debian archives and eight other assets. Reported
+  asset identities and all eleven upstream commit author/subject records
+  were checked; actual historical asset bytes and complete corresponding
+  source are unverified. Preserve all original notices and do not publish
+  new binaries until the matching-source distribution gate is qualified.
+  Historical releases require prompt maintainer review; their assets and
+  release notes have not been changed.
+
 ### Development build recipe
 
 - Historical ABIs are retained; current development ABI 4345–4999 is
