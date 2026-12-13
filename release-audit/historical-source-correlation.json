@@ -1,0 +1,336 @@
+{
+  "schema": 1,
+  "workflow_run": 49083548572,
+  "workflow_commit": "866ce4b9c93934ab400237bd8f5bb75ede8f49a7",
+  "source_correspondence": "UNVERIFIED",
+  "reports": [
+    {
+      "abi": "4044",
+      "candidate_delta_sha256": "0dce3a58bd32557f1aaf586647eaea1d55d36dcaec25dc69224ac978466a65a1",
+      "candidate_tree_sha256": "9d1598835a58fcf6f4f051cb3a6971a8492a7e39584009f70537e2852ca79bcf",
+      "config_comparison": "MATCH",
+      "notice_review": "HASH_INVENTORY_ONLY",
+      "packages": [
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [
+            "include/linux/ioport.h",
+            "include/linux/pci.h"
+          ],
+          "configs": {},
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 17568,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            },
+            {
+              "kind": "copyright",
+              "sha256": "eb173b7d0714dfb8d4e6024ba85900caa2515882b6f23abf98a9a7c5bc1c1b5a",
+              "size": 691
+            }
+          ],
+          "package": "linux-headers-7.0.0-4044",
+          "unmatched_header_files": 0
+        },
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [],
+          "configs": {
+            "generic_headers": {
+              "sha256": "bef43d2c3a37161115f48aaba5d5be531a4181b30827f72cb53a4397272f2f79",
+              "size": 308685
+            }
+          },
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 0,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            }
+          ],
+          "package": "linux-headers-7.0.0-4044-generic",
+          "unmatched_header_files": 0
+        },
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [],
+          "configs": {
+            "boot": {
+              "sha256": "bef43d2c3a37161115f48aaba5d5be531a4181b30827f72cb53a4397272f2f79",
+              "size": 308685
+            }
+          },
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 0,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            }
+          ],
+          "package": "linux-modules-7.0.0-4044-generic",
+          "unmatched_header_files": 0
+        }
+      ],
+      "schema": 1,
+      "source_correspondence": "UNVERIFIED",
+      "tag": "v1.0.0",
+      "tag_commit": "dc31e136ac23ab25d94e28eccf7b1d597343b970"
+    },
+    {
+      "abi": "4144",
+      "candidate_delta_sha256": "a38bd05164ceeb269171b41062c5ab385c1d18e99824f44460d2b86ac361eecb",
+      "candidate_tree_sha256": "9ffa2a506701843725733d7b0133049aec89198115d66871348938dc61693bc6",
+      "config_comparison": "MATCH",
+      "notice_review": "HASH_INVENTORY_ONLY",
+      "packages": [
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [
+            "include/linux/ioport.h",
+            "include/linux/pci.h"
+          ],
+          "configs": {},
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 17568,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            },
+            {
+              "kind": "copyright",
+              "sha256": "eb173b7d0714dfb8d4e6024ba85900caa2515882b6f23abf98a9a7c5bc1c1b5a",
+              "size": 691
+            }
+          ],
+          "package": "linux-headers-7.0.0-4144",
+          "unmatched_header_files": 0
+        },
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [],
+          "configs": {
+            "generic_headers": {
+              "sha256": "b1a630207e736c6e58342d446ec4bae326053d76ed6c6b61716a1739ff980725",
+              "size": 308685
+            }
+          },
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 0,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            }
+          ],
+          "package": "linux-headers-7.0.0-4144-generic",
+          "unmatched_header_files": 0
+        },
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [],
+          "configs": {
+            "boot": {
+              "sha256": "b1a630207e736c6e58342d446ec4bae326053d76ed6c6b61716a1739ff980725",
+              "size": 308685
+            }
+          },
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 0,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            }
+          ],
+          "package": "linux-modules-7.0.0-4144-generic",
+          "unmatched_header_files": 0
+        }
+      ],
+      "schema": 1,
+      "source_correspondence": "UNVERIFIED",
+      "tag": "v1.1.0",
+      "tag_commit": "7a90e0e2f5369b71be576312d1bc15ddd0626e41"
+    },
+    {
+      "abi": "4145",
+      "candidate_delta_sha256": "05e3758b2ad3657a3cf1a42bed3bebe5182ba55d37d2ccec11b8adb4f5f4aedf",
+      "candidate_tree_sha256": "dc1c0e89b457783cbdeeff95c0268db63cd9ef8a977cdb76a0acfa5cbd7c412c",
+      "config_comparison": "MATCH",
+      "notice_review": "HASH_INVENTORY_ONLY",
+      "packages": [
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [
+            "include/linux/ioport.h",
+            "include/linux/pci.h"
+          ],
+          "configs": {},
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 17568,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            },
+            {
+              "kind": "copyright",
+              "sha256": "eb173b7d0714dfb8d4e6024ba85900caa2515882b6f23abf98a9a7c5bc1c1b5a",
+              "size": 691
+            }
+          ],
+          "package": "linux-headers-7.0.0-4145",
+          "unmatched_header_files": 0
+        },
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [],
+          "configs": {
+            "generic_headers": {
+              "sha256": "6e5fe0f08e14fcaec58818ae53bc6ec232b642299e8b4efd69b794c1dce64a63",
+              "size": 308689
+            }
+          },
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 0,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            }
+          ],
+          "package": "linux-headers-7.0.0-4145-generic",
+          "unmatched_header_files": 0
+        },
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [],
+          "configs": {
+            "boot": {
+              "sha256": "6e5fe0f08e14fcaec58818ae53bc6ec232b642299e8b4efd69b794c1dce64a63",
+              "size": 308689
+            }
+          },
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 0,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            }
+          ],
+          "package": "linux-modules-7.0.0-4145-generic",
+          "unmatched_header_files": 0
+        }
+      ],
+      "schema": 1,
+      "source_correspondence": "UNVERIFIED",
+      "tag": "v1.2.0",
+      "tag_commit": "7d0a1d7df863e03ed83b9d38e99e55cb1ee0462a"
+    },
+    {
+      "abi": "4344",
+      "candidate_delta_sha256": "b741ea862ffcf201329c263b085e102da383f476b282e9c7843c0cb04235b503",
+      "candidate_tree_sha256": "e17567bac8fb6fe76610d370bdc8e18ade5896ea52aac8c2e6126ea97add0509",
+      "config_comparison": "MATCH",
+      "notice_review": "HASH_INVENTORY_ONLY",
+      "packages": [
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [
+            "include/linux/ioport.h",
+            "include/linux/pci.h"
+          ],
+          "configs": {},
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 17568,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            },
+            {
+              "kind": "copyright",
+              "sha256": "eb173b7d0714dfb8d4e6024ba85900caa2515882b6f23abf98a9a7c5bc1c1b5a",
+              "size": 691
+            }
+          ],
+          "package": "linux-headers-7.0.0-4344",
+          "unmatched_header_files": 0
+        },
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [],
+          "configs": {
+            "generic_headers": {
+              "sha256": "2a15b184e9475f63cae76c176ad365ea4b21a5fad1d6baf7621115c16e1b6b2c",
+              "size": 308685
+            }
+          },
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 0,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            }
+          ],
+          "package": "linux-headers-7.0.0-4344-generic",
+          "unmatched_header_files": 0
+        },
+        {
+          "changed_source_differences": [],
+          "changed_source_matches": [],
+          "configs": {
+            "boot": {
+              "sha256": "2a15b184e9475f63cae76c176ad365ea4b21a5fad1d6baf7621115c16e1b6b2c",
+              "size": 308685
+            }
+          },
+          "difference_examples": [],
+          "different_source_files": 0,
+          "matched_source_files": 0,
+          "notices": [
+            {
+              "kind": "copyright",
+              "sha256": "4ab34baa23c94237ffef144c80348b982d2d8e814c46b3a6a3538a706ef26114",
+              "size": 1292
+            }
+          ],
+          "package": "linux-modules-7.0.0-4344-generic",
+          "unmatched_header_files": 0
+        }
+      ],
+      "schema": 1,
+      "source_correspondence": "UNVERIFIED",
+      "tag": "v1.3.0",
+      "tag_commit": "6dc33255f468fecd5139c96d9d3784fc35aa6149"
+    }
+  ]
+}
