@@ -39,11 +39,16 @@ addresses, or paths appear here.
   acquisition and archive-bound preparation path against all four
   fixed reference hashes. The read-only package difference diagnostic
   reports member content, metadata and ordering changes on a failed
-  paired comparison without waiving strict byte equality. Full-build qualification remains
-  a distinct gate;
-  paired CI compares both actual sealed five-package bundles with
-  the explicit archive-lock requirement. Do not claim package
-  reproducibility from matching source preparation alone.
+  paired comparison without waiving strict byte equality.
+  Run 49033507427 returned a successful build command but failed exact
+  common-header package collection; no sealed bundle was retained.
+  Probe the pinned common-header rule separately before rebuilding.
+  Public CI must not upload unqualified binaries or full diagnostics.
+  Paired runners each rehash their actual five-package bundle and
+  publish minimal hash/size evidence; the public comparison is not a
+  separate raw-archive rehash. Private qualification may retain and
+  rehash both full bundles. Do not claim package reproducibility
+  from matching source preparation alone.
 - Build with explicit ABI and fixed job count, Rust 1.93.1 and LLVM/
   Clang 21.1.8. Inject neutral build user, host and source-derived
   timestamp into recursive kernel make commands. Record complete
