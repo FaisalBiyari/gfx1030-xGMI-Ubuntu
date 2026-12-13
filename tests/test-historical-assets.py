@@ -113,6 +113,13 @@ class Archive(unittest.TestCase):
         line = self.asset["github_reported_sha256"]+"  ./"+self.path.name+"\n"
         manifest.write_text(line)
         self.assertEqual(a.check_manifest(manifest, [self.asset])["status"], "MATCH")
+        manifest.write_text("a"*64+"  "+self.path.name+"\n")
+        discrepancy=a.check_manifest(manifest, [self.asset])
+        self.assertEqual(discrepancy["mismatch_details"], [{
+            "name": self.path.name,
+            "published_sha256": "a"*64,
+            "verified_sha256": self.asset["github_reported_sha256"],
+        }])
         for raw in ("", line+line, line+"bad\n", "a"*64+"  "+self.path.name+"\n",
                     line+"a"*64+"  unknown.deb\n"):
             manifest.write_text(raw)
