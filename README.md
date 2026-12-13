@@ -18,7 +18,10 @@ Resizable BAR. This kernel restores both:
 ## Installation
 
 **Development status:** the source on `main` contains unreleased XGMI, PCI resource-allocation, guest/native P2PDMA policy, V620 power-limit, ACS, IOMMU, package-integrity, managed GRUB, legacy automation retirement and hardware evidence verification changes.
-Existing v1.3.0 binaries are unchanged and do not contain these changes.
+Historical v1.0.0–v1.3.0 binaries do not contain these changes.
+Their complete corresponding-source evidence has not yet been verified,
+and their installation guidance is superseded. Do not use them for new
+installations. See [licensing and release qualification](docs/LICENSING-QUALIFICATION.md).
 Development builds default to ABI 4345, separate from release ABI 4344. Do not
 assume they have been qualified on physical hardware yet. See
 the [XGMI](docs/XGMI-QUALIFICATION.md), [PCI](docs/PCI-QUALIFICATION.md) and
@@ -209,7 +212,12 @@ promotion is performed by these tools.
 
 ## License
 
-GPL-2.0 (derived from the Linux kernel). Ubuntu and upstream copyrights retained.
+See [LICENSE](LICENSE) (GNU GPL version 2). Preserve original kernel
+and Ubuntu copyright notices, per-file license terms and exceptions.
+See the [licensing qualification record](docs/LICENSING-QUALIFICATION.md)
+for upstream attribution, third-party license distinctions and unresolved
+corresponding-source evidence. No new binary distribution is qualified
+by the existence of this source repository alone.
 Not affiliated with Canonical, Apple, AMD, or the Linux kernel project.
 
 ## v1.3.0 (historical release baseline)
