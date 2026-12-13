@@ -33,7 +33,15 @@
   49035274471 passed 182 Python methods plus two C++ reference tests.
   Full-build probe 49033507427 returned a successful kernel build
   command but failed exact common-header package collection; no sealed
-  bundle was retained. Add a targeted pinned-source packaging probe.
+  bundle was retained. Targeted run 49070336528 produced the expected
+  common-header package name but the stock Debian version 7.0.0-44.44.
+- Synchronize master and dpkg-facing changelogs, preserve timestamp,
+  verify all five control names, and validate the actual common-header
+  archive before full kernel compilation. Keep strict bundle checks
+  and report observed filenames on failure. Revised preparation hashes
+  require independent requalification; the single full-build probe now
+  uses all verified dependency archives. Run 49071684726 passed 193
+  Python tests plus both C++ reference tests.
 - Public build workflows withhold unqualified binary bundles and full
   diagnostic artifacts. Independently rehash actual packages on each
   runner and compare strict allowlisted hash-and-size evidence; retain
