@@ -64,6 +64,18 @@ class Inputs(unittest.TestCase):
         with patch.object(b,"installed_packages",return_value=lock["packages"]):
             b.verify_dependencies(lock)
 
+    def test_checked_in_preparation_reference(self):
+        reference=(ROOT/"build-locks/prepared-source.SHA256SUMS").read_text()
+        expected={
+            "SOURCE-TREE-PRISTINE.json":"c4274e95117d8624177568d87a424193008325e603d5563176a150778e43fdb5",
+            "SOURCE-TREE-PREPARED.json":"758bf431dab77c83e19fce27aa4354744e24749afa2c186328c05ab3a2e7a4ab",
+            "SOURCE-DELTA.json":"43d13125ff2fc2220d227e860d3f2b6c1b4b64fe8f085ac8fe272a803c5f4ada",
+            "TOOLCHAIN.json":"dddc6e867282abb17f34108ec7fbcf52a4892e9305dfb23627b35bbb81686813",
+        }
+        self.assertEqual(len(reference.splitlines()),4)
+        self.assertEqual(dict((name,sha) for sha,name in
+                              (line.split("  ") for line in reference.splitlines())),expected)
+
     def test_source_record(self):
         self.assertEqual(b.source_record(self.record(),SNAPSHOT),self.lock)
         self.assertEqual(b.source_record(self.record()+"\n"+self.record(),SNAPSHOT),self.lock)
