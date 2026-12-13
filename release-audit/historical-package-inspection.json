@@ -1,6 +1,7 @@
 {
-  "workflow_run": 49077710482,
-  "workflow_commit": "5a2160638b9cc646a3cd7de80363af3b5403f6ea",
+  "workflow_run": 49077971613,
+  "workflow_commit": "647b7bc94038412dd309905d3ba0e1d3f7c6e2b8",
+  "previous_verified_run": 49077710482,
   "corresponding_source": "UNVERIFIED",
   "hardware_qualification": "NOT_TESTED",
   "notice_review": "INVENTORY_ONLY",
@@ -11,6 +12,7 @@
         "duplicate_entries": 0,
         "expected_debs": 6,
         "malformed_entries": 0,
+        "mismatch_details": [],
         "mismatched_entries": 0,
         "status": "MATCH",
         "unknown_entries": 0
@@ -161,6 +163,7 @@
         "duplicate_entries": 0,
         "expected_debs": 5,
         "malformed_entries": 0,
+        "mismatch_details": [],
         "mismatched_entries": 0,
         "status": "MATCH",
         "unknown_entries": 0
@@ -289,6 +292,13 @@
         "duplicate_entries": 0,
         "expected_debs": 5,
         "malformed_entries": 0,
+        "mismatch_details": [
+          {
+            "name": "linux-modules-7.0.0-4145-generic_7.0.0-44.44_amd64.deb",
+            "published_sha256": "937bdc1e969a15fd50c863f29ce3d1125c590f6fb9f2534800e5471f0188aaab",
+            "verified_sha256": "0f909159bd277cea83ee66133786ad8dce3809eaa935ec6532bdc6f488f41f85"
+          }
+        ],
         "mismatched_entries": 1,
         "status": "REVIEW_REQUIRED",
         "unknown_entries": 0
@@ -417,6 +427,7 @@
         "duplicate_entries": 0,
         "expected_debs": 5,
         "malformed_entries": 0,
+        "mismatch_details": [],
         "mismatched_entries": 0,
         "status": "MATCH",
         "unknown_entries": 0
